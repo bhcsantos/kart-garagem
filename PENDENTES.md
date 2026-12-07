@@ -1,9 +1,9 @@
 # Pendentes
 
 ## Próximo
-- [ ] Criar o projeto Firebase, preencher `js/config.js`, ativar login Google e email, publicar `firestore.rules`.
-- [ ] Autorizar o domínio do GitHub Pages no Firebase Authentication.
-- [ ] Importar as 70 sessões já descarregadas e confirmar os números com o protótipo.
+- [x] Criar o projeto Firebase `kart-garagem` (Firestore em eur3), preencher `js/config.js`, ativar login Google e email, publicar `firestore.rules`.
+- [x] GitHub Pages ativo (https://bhcsantos.github.io/kart-garagem/) e domínio autorizado no Firebase Authentication.
+- [x] Importar as 70 sessões já descarregadas.
 
 ## App Android (Capacitor)
 - [ ] Instalar Android Studio (SDK + JDK) e criar o projeto Capacitor a partir desta pasta.
