@@ -340,6 +340,9 @@ async function gravarLeituras(itens, origem) {
 }
 
 /* ---------------------------------------------------------------- manutenção */
+// Ligação de ajuda: pelo campo guardado ou, para tarefas antigas, pelo nome no plano.
+const AJUDA_POR_NOME = new Map(Object.values(PLANOS).flatMap((p) => p.tarefas).map((t) => [t.nome.toLowerCase(), t.ajuda]));
+const ajudaDe = (t) => t.ajuda || AJUDA_POR_NOME.get((t.nome || "").toLowerCase()) || null;
 function formTarefa(t = {}) {
   const v = (k) => esc(t[k] ?? "");
   return `<label>Nome</label><input name="nome" required value="${v("nome")}">
@@ -389,12 +392,13 @@ vistas.manutencao = (el) => {
       <select id="plano" style="width:auto"><option value="">Aplicar plano…</option>
         ${Object.entries(PLANOS).map(([c, p]) => `<option value="${c}">${esc(p.nome)}</option>`).join("")}</select>
       <button class="primary" id="novaTarefa">Nova tarefa</button></div>
-    ${verif ? `<div class="card" style="margin-bottom:14px"><h3>Verificar em cada sessão</h3><div class="f2">
+    ${verif ? `<div class="card" style="margin-bottom:14px"><h3>Verificar em cada sessão · <a href="ajuda-manutencao.html#sessao" target="_blank">como fazer</a></h3><div class="f2">
       <div><strong>Antes</strong><ul>${verif.antes.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>
       <div><strong>Depois</strong><ul>${verif.depois.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div></div></div>` : ""}
     <div class="card"><table><thead><tr><th>Estado</th><th>Tarefa</th><th>Intervalo</th><th>Usado</th><th style="width:140px">Progresso</th><th>Falta</th><th></th></tr></thead><tbody>
     ${tarefas.map((t) => `<tr><td><span class="pill ${t.estado}">${ESTADO[t.estado]}</span></td>
-      <td><strong>${esc(t.nome)}</strong><br><span class="muted">${esc(t.componente || "")}</span></td>
+      <td><strong>${esc(t.nome)}</strong><br><span class="muted">${esc(t.componente || "")}</span>
+        ${ajudaDe(t) ? ` · <a href="ajuda-manutencao.html#${ajudaDe(t)}" target="_blank">como fazer</a>` : ""}</td>
       <td class="muted">${[t.intervaloHoras && t.intervaloHoras + " h", t.intervaloKm && t.intervaloKm + " km", t.intervaloDias && t.intervaloDias + " dias"].filter(Boolean).join(" / ")}</td>
       <td>${t.usadoHoras} h · ${t.usadoKm} km<br><span class="muted">desde ${dPT(t.ultData)}${t.ultSegundos == null ? " · à espera da 1.ª leitura" : ""}</span></td>
       <td><div class="meter"><div style="width:${Math.min(t.pct, 100)}%;background:${corPct(t.pct)}"></div></div><span class="muted">${t.pct}%</span></td>

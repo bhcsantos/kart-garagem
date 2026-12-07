@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Como fazer a manutenção · Kart Garagem</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/style.css">
+<style>
+  .doc section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin: 14px 0; scroll-margin-top: 12px; }
+  .doc section:target { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+  .doc h2 { margin-top: 0; }
+  .doc ol, .doc ul { padding-left: 22px; }
+  .doc li { margin: 4px 0; }
+  .fontes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .fontes a { border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; text-decoration: none; }
+  .aviso { background: var(--warn-bg); border-radius: 8px; padding: 10px 12px; }
+  .meta { color: var(--muted); font-size: 13px; }
+  nav.indice a { display: inline-block; margin: 2px 8px 2px 0; }
+</style>
+</head>
+<body>
+<div class="doc">
+<p><a href="./">← Voltar à app</a></p>
+<h1>Como fazer a manutenção · Rotax 125 MAX evo</h1>
+<p class="meta">Resumo em português do <strong>Operator's Manual</strong> e do <strong>Repair Manual</strong> oficiais da Rotax (edição 04/2024, válidos para Senior, Junior, Mini e Micro MAX evo).
+Cada tarefa tem uma ligação para a página do manual com as figuras, e outra para vídeos.
+Em caso de dúvida prevalece o manual oficial.</p>
+<p class="aviso"><strong>Segurança:</strong> trabalha sempre com o motor frio (perigo de queimaduras) e longe de chamas ou faíscas quando houver gasolina.
+A Rotax recomenda que os trabalhos sejam feitos ou verificados por um mecânico qualificado; a inspeção completa das 50 h é obrigatoriamente num Service Center Rotax.</p>
+
+<nav class="indice">
+  <a href="#filtro-combustivel">Filtro de combustível</a> · <a href="#oleo-caixa-nivel">Óleo da caixa</a> · <a href="#rolamento-campanula">Rolamento da campânula</a> ·
+  <a href="#rave">RAVE</a> · <a href="#filtro-ar">Filtro de ar</a> · <a href="#veio-equilibrio">Veio de equilíbrio</a> · <a href="#motor-arranque">Motor de arranque</a> ·
+  <a href="#maxilas-embraiagem">Maxilas da embraiagem</a> · <a href="#silenciador">Silenciador</a> · <a href="#inspecao-50h">Inspeção 50 h</a> ·
+  <a href="#corrente">Corrente</a> · <a href="#rolamentos-eixo">Rolamentos do eixo</a>
+</nav>
+
+<section id="filtro-combustivel">
+  <h2>Filtro de combustível — inspecionar (2 h)</h2>
+  <ol>
+    <li>Com o motor frio, localiza os filtros: o pequeno filtro de rede no carburador, junto à entrada de gasolina, e o filtro de linha no tubo do depósito, se o teu kart tiver.</li>
+    <li>Verifica se há sujidade, água ou depósitos. No carburador, limpa o filtro e confirma que está inteiro.</li>
+    <li>Aproveita para ver o estado do tubo de impulsos, do tubo de gasolina e do tubo de retorno da bomba; em caso de dúvida, troca-os.</li>
+  </ol>
+  <h3>Substituir (50 h ou 1 vez por ano)</h3>
+  <ol id="filtro-combustivel-trocar">
+    <li>Fecha/esvazia a linha de gasolina e tem um pano à mão para absorver o que pingar.</li>
+    <li>Troca o filtro respeitando o sentido da seta (do depósito para a bomba).</li>
+    <li>Confirma que não há fugas antes de ligar o motor.</li>
+  </ol>
+  <div class="fontes">
+    <a data-rm="119" target="_blank">Manual: inspeção do carburador e filtro (p. 119)</a>
+    <a data-rm="120" target="_blank">Manual: bomba de gasolina e tubos (p. 120)</a>
+    <a data-yt="rotax max evo fuel filter">Vídeos</a>
+  </div>
+</section>
+
+<section id="oleo-caixa-nivel">
+  <h2>Óleo da caixa — verificar nível (2 h)</h2>
+  <ol>
+    <li>Com o kart nivelado e o motor frio, olha para a tampa da caixa de engrenagens (lado da embraiagem).</li>
+    <li>Verifica o nível de óleo e procura fugas na tampa e no parafuso de escoamento (em baixo). A capacidade total é de 100 ml.</li>
+    <li>Se faltar, tira o parafuso de respiro (em cima), completa pelo furo de enchimento com XPS Kart Tec Gear Oil e volta a apertar o respiro à mão.</li>
+  </ol>
+  <h3 id="oleo-caixa-trocar">Substituir (50 h ou 1 vez por ano)</h3>
+  <ol>
+    <li>Põe um recipiente por baixo e tira o parafuso Allen de escoamento (em baixo, com anilha de vedação). Deixa escorrer todo o óleo.</li>
+    <li>Volta a pôr o parafuso de escoamento com anilha de vedação nova (A6x10).</li>
+    <li>Tira o parafuso de respiro (em cima) e enche pelo furo de enchimento com <strong>100 ml</strong> de XPS Kart Tec Gear Oil (usa um copo medidor).</li>
+    <li>Aperta o parafuso de respiro à mão. Entrega o óleo usado num ponto de recolha.</li>
+  </ol>
+  <div class="fontes">
+    <a data-rm="150" target="_blank">Manual: encher a caixa com óleo, com figura (p. 150)</a>
+    <a data-rm="72" target="_blank">Manual: escoar o óleo (p. 72)</a>
+    <a data-yt="rotax max evo gearbox oil change">Vídeos</a>
+  </div>
+</section>
+
+<section id="rolamento-campanula">
+  <h2>Rolamento da campânula da embraiagem — limpar e lubrificar (2 h)</h2>
+  <ol>
+    <li>Tira a proteção da corrente (2 parafusos Allen M6x25) e a corrente do carreto.</li>
+    <li>Bloqueia a cambota: ferramenta de bloqueio roscada no furo da vela (método preferido) ou a ferramenta de fixação na engrenagem de arranque.</li>
+    <li>Desaperta a porca e tira a campânula com o carreto, as anilhas de encosto e a gaiola de agulhas (ou casquilho).</li>
+    <li>Limpa tudo. Verifica as anilhas, a gaiola de agulhas e os dentes do carreto; troca o que estiver gasto.</li>
+    <li>Lubrifica a gaiola de agulhas com massa e monta pela ordem inversa.</li>
+  </ol>
+  <p class="meta">Sinal de rolamento gasto: com carreto de 11 dentes, a campânula "abana" com o motor ao ralenti — troca-o logo.</p>
+  <div class="fontes">
+    <a data-rm="130" target="_blank">Manual: desmontar a campânula (p. 130)</a>
+    <a data-rm="136" target="_blank">Manual: inspeção de campânula, agulhas e carreto (p. 136)</a>
+    <a data-rm="144" target="_blank">Manual: montagem da campânula (p. 144)</a>
+    <a data-yt="rotax max clutch drum needle bearing">Vídeos</a>
+  </div>
+</section>
+
+<section id="rave">
+  <h2>RAVE (válvula de escape) — limpar mangueiras (2 h)</h2>
+  <ol>
+    <li>Tira a mangueira de impulsos que liga o cilindro à válvula de escape.</li>
+    <li>Sopra-a com ar comprimido até sair limpa e confirma que o furo de impulsos no corpo da válvula está desimpedido.</li>
+    <li>Se o motor perder força em altas rotações, desmonta a tampa da válvula e verifica: movimento livre da válvula (sem carvão), O-ring, fole (sem fissuras) e pistão da válvula (sem deformação por calor).</li>
+  </ol>
+  <div class="fontes">
+    <a data-rm="53" target="_blank">Manual: inspeção da válvula de escape, com figura (p. 53)</a>
+    <a data-rm="41" target="_blank">Manual: desmontar a válvula (p. 41)</a>
+    <a data-yt="rotax max evo rave exhaust valve cleaning">Vídeos</a>
+  </div>
+</section>
+
+<section id="filtro-ar">
+  <h2>Filtro de ar — limpar e olear (5 h e depois de cada sessão à chuva)</h2>
+  <ol>
+    <li>Abre a caixa do filtro de ar (silenciador de admissão) e tira o elemento filtrante com os suportes.</li>
+    <li>Verifica se a caixa, a tampa, o tubo de admissão e a ligação ao carburador têm fissuras.</li>
+    <li>Lava o elemento com produto de limpeza de filtros, deixa secar e oleia-o ligeiramente com óleo de filtro de ar.</li>
+    <li>Se o elemento ou os suportes estiverem rasgados ou com fissuras, troca de imediato: a sujidade entra no motor.</li>
+    <li>Monta tudo e confirma que a caixa fecha bem.</li>
+  </ol>
+  <div class="fontes">
+    <a data-rm="118" target="_blank">Manual: peças do silenciador de admissão, com figura (p. 118)</a>
+    <a data-rm="120" target="_blank">Manual: inspeção e limpeza do filtro (p. 120)</a>
+    <a data-yt="rotax max evo airbox filter cleaning">Vídeos</a>
+  </div>
+</section>
+
+<section id="veio-equilibrio">
+  <h2>Engrenagens do veio de equilíbrio — inspecionar (10 h)</h2>
+  <ol>
+    <li>Escoa o óleo da caixa (ver <a href="#oleo-caixa-trocar">óleo da caixa</a>).</li>
+    <li>Tira a tampa da caixa de engrenagens para ver as engrenagens do veio de equilíbrio e da bomba de água.</li>
+    <li>Verifica os dentes (desgaste, lascas, deformação) e a folga; troca o que estiver gasto.</li>
+    <li>Monta a tampa e enche com 100 ml de óleo novo.</li>
+  </ol>
+  <p class="meta">É um trabalho mais técnico: se não tiveres experiência, pede ao teu mecânico.</p>
+  <div class="fontes">
+    <a data-rm="73" target="_blank">Manual: tirar a tampa e as engrenagens (p. 73)</a>
+    <a data-rm="98" target="_blank">Manual: inspeção do acionamento do veio de equilíbrio (p. 98)</a>
+    <a data-rm="108" target="_blank">Manual: montagem (p. 108)</a>
+  </div>
+</section>
+
+<section id="motor-arranque">
+  <h2>Engrenagem do motor de arranque — limpar e lubrificar (10 h)</h2>
+  <ol>
+    <li>Desliga o cabo do motor de arranque e tira-o (2 parafusos Allen M6x35).</li>
+    <li>Tira a engrenagem redutora de arranque, limpa-a e verifica os dentes.</li>
+    <li>Confirma o funcionamento: num sentido as duas rodas giram juntas, no outro afastam-se e bloqueiam.</li>
+    <li>Limpa e lubrifica os vedantes dos rolamentos. Verifica também o cabo e os dentes do motor de arranque.</li>
+  </ol>
+  <p class="meta">Se o motor de arranque falhar, a causa habitual são as escovas gastas: troca-se o kit de reparação completo.</p>
+  <div class="fontes">
+    <a data-rm="129" target="_blank">Manual: tirar o motor de arranque (p. 129)</a>
+    <a data-rm="136" target="_blank">Manual: inspeção da engrenagem redutora (p. 136-137)</a>
+    <a data-rm="138" target="_blank">Manual: embraiagem e engrenagem de arranque (p. 138)</a>
+  </div>
+</section>
+
+<section id="maxilas-embraiagem">
+  <h2>Maxilas da embraiagem — inspecionar (10 h)</h2>
+  <ol>
+    <li>Com a campânula fora (ver <a href="#rolamento-campanula">rolamento da campânula</a>), observa o material de fricção das maxilas.</li>
+    <li>Verifica desgaste, vidrado ou contaminação com óleo; troca se estiver gasto.</li>
+    <li>Verifica também o interior da campânula (desgaste, riscos).</li>
+  </ol>
+  <div class="fontes">
+    <a data-rm="129" target="_blank">Manual: desmontar a embraiagem (p. 129)</a>
+    <a data-rm="138" target="_blank">Manual: inspeção da embraiagem (p. 138)</a>
+    <a data-yt="rotax max evo clutch shoes inspection">Vídeos</a>
+  </div>
+</section>
+
+<section id="silenciador">
+  <h2>Silenciador — substituir material de amortecimento (10 h)</h2>
+  <ol>
+    <li>Solta as molas do escape (ferramenta de molas) e tira a panela e o silenciador. Tira a junta do escape.</li>
+    <li>Tira o parafuso M4x12 com a porca de bloqueio e retira o material isolante velho.</li>
+    <li>Enrola o material novo à volta do tubo interior do silenciador e mete o conjunto no escape.</li>
+    <li>Fecha com o parafuso M4x12 e <strong>porca nova</strong>. Põe <strong>junta de escape nova</strong>.</li>
+    <li>Alinha a ponta do tubo na rótula e monta as 3 molas.</li>
+  </ol>
+  <p class="meta">Aproveita para ver se o escape tem fissuras, se a rótula está limpa, se os rebites estão firmes e se os apoios de borracha estão bons. Um isolante gasto pode causar danos graves no motor.</p>
+  <div class="fontes">
+    <a data-rm="166" target="_blank">Manual: verificar, desmontar e montar o escape (p. 166)</a>
+    <a data-yt="rotax max exhaust silencer packing">Vídeos</a>
+  </div>
+</section>
+
+<section id="inspecao-50h">
+  <h2>Inspeção completa do motor (50 h)</h2>
+  <p><strong>Tem de ser feita num Service Center Rotax autorizado</strong> (o motor é selado).
+  Inspecionam e trocam se necessário: pistão, cavilha e gaiola de agulhas, biela e rolamentos, rolamentos da cambota, acionamento do veio de equilíbrio e vedante do veio da bomba de água.</p>
+  <p class="meta">Antes de levar: anota as horas do contador e o que notaste (perda de força, ruídos, consumo).</p>
+  <div class="fontes">
+    <a data-om="47" target="_blank">Manual do utilizador: tabela de manutenção (p. 47)</a>
+    <a data-rm="21" target="_blank">Manual: intervalos de inspeção (p. 21)</a>
+  </div>
+</section>
+
+<h2>Antes e depois de cada sessão</h2>
+<section id="sessao">
+  <ul>
+    <li><strong>Carreto:</strong> verifica desgaste e deformação dos dentes; troca se necessário.</li>
+    <li><strong>Bomba de água:</strong> procura óleo ou água no furo de fuga do cárter. Se houver fuga, o motor tem de ir ao distribuidor.</li>
+    <li><strong>Circuito de refrigeração:</strong> confirma que as ligações estão apertadas e sem fugas.</li>
+    <li><strong>Depois da sessão:</strong> lubrifica o escape contra a corrosão.</li>
+    <li><strong>Temperatura:</strong> trabalha entre 45 °C e 85 °C. Se não aquecer (tempo frio), tapa parte do radiador com fita. Mantém o radiador limpo.</li>
+  </ul>
+  <div class="fontes"><a data-om="46" target="_blank">Manual do utilizador: manutenção e limites (p. 46-48)</a></div>
+</section>
+
+<h2>Chassis (OTK / LN)</h2>
+<p class="meta">A OTK não publica intervalos de manutenção; estes são referências genéricas para ajustares ao teu uso.</p>
+<section id="corrente">
+  <h2>Corrente (500 km)</h2>
+  <ol>
+    <li>Limpa a corrente com desengordurante e verifica elos presos e alongamento.</li>
+    <li>Confirma o alinhamento entre o carreto do motor e a coroa (uma régua encostada às duas).</li>
+    <li>Ajusta a tensão: deve ter uma pequena folga, nem esticada nem a bater.</li>
+    <li>Lubrifica com spray de corrente. Troca a corrente (e de preferência carreto e coroa) quando estiver alongada.</li>
+  </ol>
+  <div class="fontes"><a data-yt="kart chain maintenance alignment tension">Vídeos</a></div>
+</section>
+<section id="rolamentos-eixo">
+  <h2>Rolamentos do eixo (1500 km / 1 ano)</h2>
+  <ol>
+    <li>Com o kart no cavalete e as rodas traseiras no ar, roda o eixo à mão: deve rodar livre, sem pontos duros nem ruídos.</li>
+    <li>Verifica folga radial nos 3 apoios e o aperto dos parafusos dos suportes.</li>
+    <li>Se houver ruído, pontos duros ou folga, troca os rolamentos.</li>
+  </ol>
+  <div class="fontes"><a data-yt="otk tony kart rear axle bearing replacement">Vídeos</a></div>
+</section>
+
+<p class="meta">Manuais oficiais completos:
+  <a data-om="1" target="_blank">Operator's Manual 125 MAX evo</a> ·
+  <a data-rm="1" target="_blank">Repair Manual 125 MAX evo</a>.
+  Kart Garagem é um projeto independente, sem ligação à BRP-Rotax ou à OTK.</p>
+</div>
+<script>
+  const RM = "https://www.rotax-racing.com/assets/uploads/Engines/KA_Repair_Manual_125MAX_en_2024_2024-12-06-081626_tqug.pdf";
+  const OM = "https://www.rotax-racing.com/assets/uploads/Engines/KA_Operating-Manual_125MAX_en_2024_2024-12-06-081421_bkyi.pdf";
+  document.querySelectorAll("[data-rm]").forEach((a) => (a.href = `${RM}#page=${a.dataset.rm}`));
+  document.querySelectorAll("[data-om]").forEach((a) => (a.href = `${OM}#page=${a.dataset.om}`));
+  document.querySelectorAll("[data-yt]").forEach((a) => {
+    a.href = "https://www.youtube.com/results?search_query=" + encodeURIComponent(a.dataset.yt);
+    a.target = "_blank";
+  });
+</script>
+</body>
+</html>
