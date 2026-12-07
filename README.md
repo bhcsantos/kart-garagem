@@ -1,4 +1,4 @@
-# Kart Garagem
+# Kart Garage
 
 App para pilotos de karting: tempos por volta, contadores do motor (horas e km), manutenção com alertas e custos.
 Multi-utilizador: cada piloto entra com a sua conta e guarda o histórico dos seus karts.

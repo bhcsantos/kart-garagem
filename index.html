@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Kart Garagem</title>
+<title>Kart Garage</title>
 <meta name="description" content="Tempos por volta, contadores do motor, manutenção e custos do teu kart.">
 <meta name="theme-color" content="#0e7490">
 <link rel="manifest" href="manifest.webmanifest">
@@ -13,7 +13,7 @@
 <body>
 <section id="login" class="login" hidden>
   <div class="card login-card">
-    <div class="brand"><span class="flag"></span> Kart Garagem</div>
+    <div class="brand"><span class="flag"></span> Kart Garage</div>
     <p class="muted">Tempos, contadores do motor, manutenção e custos do teu kart.</p>
     <button id="entrarGoogle" class="primary wide">Entrar com Google</button>
     <div class="ou" id="ouSep">ou</div>
@@ -31,29 +31,35 @@
 </section>
 
 <div id="app" hidden>
-<header>
-  <div class="brand"><span class="flag"></span> Kart Garagem</div>
+<header class="topbar"><div class="topbar-in">
+  <div class="brand"><span class="flag"></span><span class="txt">Kart Garage</span></div>
   <select id="kartSel" aria-label="Kart"></select>
-  <nav id="tabs">
-    <button data-tab="painel" class="active">Painel</button>
-    <button data-tab="sessoes">Sessões</button>
-    <button data-tab="contadores">Contadores</button>
-    <button data-tab="manutencao">Manutenção</button>
-    <button data-tab="custos">Custos</button>
-    <button data-tab="conta" title="Conta"><span id="quem">Conta</span></button>
+  <nav id="tabs" aria-label="Separadores">
+    <button data-tab="painel" class="active" title="Painel">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span>Painel</span></button>
+    <button data-tab="sessoes" title="Sessões">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/></svg><span>Sessões</span></button>
+    <button data-tab="contadores" title="Contadores">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18a8 8 0 1 1 16 0"/><path d="M12 18l4-6"/></svg><span>Contadores</span></button>
+    <button data-tab="manutencao" title="Manutenção">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3 17.8V21h3.2l6.3-6.3a4 4 0 0 0 5.2-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></svg><span>Manutenção</span></button>
+    <button data-tab="custos" title="Custos">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 7a7 7 0 1 0 0 10"/><path d="M4 10h9M4 14h9"/></svg><span>Custos</span></button>
   </nav>
-  <div class="row">
-    <button id="importar" class="primary">Importar</button>
+  <div class="top-actions">
+    <button id="importar" class="primary icon-btn" title="Importar ficheiros do registador">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg><span class="lbl">Importar</span></button>
     <button id="importarPasta" class="ghost" title="Escolher a pasta com os ficheiros descarregados">Pasta…</button>
+    <button id="contaBtn" title="Conta" aria-label="Conta">?</button>
   </div>
   <input id="ficheiros" type="file" multiple accept=".xrz,.hrz,.xri,.csv,.bin" hidden>
   <input id="pasta" type="file" webkitdirectory hidden>
-</header>
+</div></header>
 
-<div id="progresso" class="sync" hidden>
+<div id="progresso" class="progresso" hidden><div class="card">
   <strong id="progressoTxt">—</strong>
   <div class="bar"><div id="progressoBarra"></div></div>
-</div>
+</div></div>
 
 <main>
   <section id="painel" class="tab active"></section>

@@ -46,7 +46,9 @@ db.aoMudarUtilizador(async (u) => {
     if (db === local && configurado()) location.reload(); // saiu do modo local: volta ao Firebase
     return;
   }
-  $("#quem").textContent = db === local ? "Conta (local)" : u.displayName || u.email;
+  const nomeConta = db === local ? "Sem conta (local)" : u.displayName || u.email || "Conta";
+  $("#contaBtn").textContent = db === local ? "?" : nomeConta.trim()[0].toUpperCase();
+  $("#contaBtn").title = nomeConta;
   db.guardarPerfil({ nome: u.displayName || null, email: u.email || null, ultimoAcesso: agora() }).catch(() => {});
   pararEscuta = db.escutar((estado) => { E = estado; desenhar(); });
 });
@@ -88,6 +90,7 @@ function traduzErro(e) {
 
 /* ---------------------------------------------------------------- navegação */
 document.querySelectorAll("#tabs button").forEach((b) => (b.onclick = () => mostrar(b.dataset.tab)));
+$("#contaBtn").onclick = () => mostrar("conta");
 function mostrar(tab) {
   separador = tab;
   guardar("tab", tab);
@@ -103,6 +106,8 @@ function desenhar() {
   desenharKarts();
   if (!vistas[separador]) separador = "painel";
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === separador));
+  $("#contaBtn").classList.toggle("active", separador === "conta");
+  window.scrollTo(0, 0);
   document.querySelectorAll(".tab").forEach((s) => s.classList.toggle("active", s.id === separador));
   const el = $("#" + separador);
   try { vistas[separador](el); } catch (e) { console.error(e); el.innerHTML = `<div class="card empty">Erro: ${esc(e.message)}</div>`; }
@@ -187,7 +192,7 @@ function dialogo(titulo, campos, aoGuardar) {
 }
 
 function semKart(el) {
-  el.innerHTML = `<div class="card empty"><h2>Bem-vindo à Kart Garagem</h2>
+  el.innerHTML = `<div class="card empty"><h2>Bem-vindo à Kart Garage</h2>
     <p>Começa por criar o teu kart. Depois importa os ficheiros do registador de dados (sessões e contadores).</p>
     <button class="primary" id="primeiroKart">Criar kart</button></div>`;
   $("#primeiroKart").onclick = () => dialogoKart();
@@ -208,7 +213,7 @@ vistas.painel = (el) => {
   const melhores = {};
   for (const s of sessoes) if (s.melhorMs > 30000 && (!melhores[s.pista] || s.melhorMs < melhores[s.pista].melhorMs)) melhores[s.pista] = s;
   el.innerHTML = `
-  <div class="grid">
+  <div class="grid kpis">
     <div class="card kpi"><h3>Motor (total)</h3><div class="v">${sys ? hm(sys.segundos) : "—"}</div>
       <div class="s">${sys ? km(sys.metros) + " km · lido " + dPT(sys.em) : "sem leitura: importa ou insere à mão"}</div></div>
     <div class="card kpi"><h3>Contador parcial</h3><div class="v">${usr ? hm(usr.segundos) : "—"}</div>
@@ -221,7 +226,7 @@ vistas.painel = (el) => {
   <div class="grid">
     <div class="card"><h3>Alertas de manutenção</h3>${alertas.length ? alertas.map((t) => `
       <div class="alert ${t.estado}"><span class="pill ${t.estado}">${ESTADO[t.estado]}</span>
-        <div class="spacer"><strong>${esc(t.nome)}</strong> <span class="muted">${esc(t.componente || "")}</span><br>
+        <div class="txt"><strong>${esc(t.nome)}</strong> <span class="muted">${esc(t.componente || "")}</span><br>
         <span class="muted">${faltaTxt(t.falta)} · ${t.pct}% do intervalo</span></div>
         <button class="ghost" data-feito="${t.id}">Feito</button></div>`).join("")
       : `<div class="muted">Tudo em dia.${tarefas[0] ? " Próxima: " + esc(tarefas[0].nome) + " (" + faltaTxt(tarefas[0].falta) + ")" : ""}</div>`}
@@ -237,9 +242,9 @@ vistas.painel = (el) => {
 
 function tabelaSessoes(lista) {
   if (!lista.length) return '<div class="empty">Ainda não há sessões. Carrega em “Importar”.</div>';
-  return `<table><thead><tr><th>Data</th><th>Hora</th><th>Pista</th><th class="n">Voltas</th><th class="n">Melhor</th><th class="n">Média</th></tr></thead><tbody>
-  ${lista.map((s) => `<tr class="click ${s.id === sessaoSel ? "sel" : ""}" data-sid="${s.id}"><td>${dPT(s.data)}</td><td>${esc(s.hora?.slice(0, 5))}</td>
-    <td>${esc(s.pista)}</td><td class="n">${s.nVoltas}</td><td class="n"><strong>${tVolta(s.melhorMs)}</strong></td><td class="n muted">${tVolta(s.mediaMs)}</td></tr>`).join("")}
+  return `<table><thead><tr><th>Data</th><th class="hide-m">Hora</th><th>Pista</th><th class="n">Voltas</th><th class="n">Melhor</th><th class="n hide-m">Média</th></tr></thead><tbody>
+  ${lista.map((s) => `<tr class="click ${s.id === sessaoSel ? "sel" : ""}" data-sid="${s.id}"><td>${dPT(s.data)}</td><td class="hide-m">${esc(s.hora?.slice(0, 5))}</td>
+    <td>${esc(s.pista)}</td><td class="n">${s.nVoltas}</td><td class="n"><strong>${tVolta(s.melhorMs)}</strong></td><td class="n muted hide-m">${tVolta(s.mediaMs)}</td></tr>`).join("")}
   </tbody></table>`;
 }
 
@@ -250,14 +255,15 @@ vistas.sessoes = (el) => {
   const soCronometradas = guardado("soCron", "1") !== "0";
   const lista = soCronometradas ? todas.filter((s) => s.melhorMs) : todas;
   if (!sessaoSel || !lista.find((s) => s.id === sessaoSel)) sessaoSel = lista[0]?.id || null;
-  el.innerHTML = `<div class="row"><h2>Sessões</h2><span class="spacer"></span>
-      <label class="row" style="margin:0"><input type="checkbox" id="soCron" style="width:auto" ${soCronometradas ? "checked" : ""}> só sessões com voltas cronometradas</label></div>
+  el.innerHTML = `<div class="head"><h2>Sessões</h2><span class="spacer"></span>
+      <label class="row" style="margin:0;gap:6px"><input type="checkbox" id="soCron" style="width:auto" ${soCronometradas ? "checked" : ""}> só com voltas cronometradas</label></div>
     <div class="split"><div class="card scroll" id="sessLista">${tabelaSessoes(lista)}</div><div class="card" id="sessDetalhe"></div></div>`;
   $("#soCron").onchange = (e) => { guardar("soCron", e.target.checked ? "1" : "0"); desenhar(); };
   el.querySelectorAll("#sessLista [data-sid]").forEach((r) => (r.onclick = () => {
     sessaoSel = r.dataset.sid;
     el.querySelectorAll("#sessLista tr").forEach((x) => x.classList.toggle("sel", x === r));
     detalhe(todas.find((s) => s.id === sessaoSel));
+    if (window.innerWidth < 900) $("#sessDetalhe").scrollIntoView({ behavior: "smooth", block: "start" });
   }));
   detalhe(todas.find((s) => s.id === sessaoSel));
 };
@@ -268,7 +274,7 @@ function detalhe(s) {
   const voltas = s.voltas || [];
   const melhor = voltas.filter((v) => v.tipo === "completa").reduce((a, v) => (!a || v.ms < a.ms ? v : a), null);
   el.innerHTML = `
-    <div class="row"><h2 style="margin:0">${esc(s.pista)} · ${dPT(s.data)} ${esc(s.hora?.slice(0, 5))}</h2></div>
+    <h2>${esc(s.pista)} · ${dPT(s.data)} ${esc(s.hora?.slice(0, 5))}</h2>
     <div class="muted" style="margin:4px 0 12px">${esc(s.piloto)} · ${s.nVoltas} voltas · duração ${s.duracaoMs ? hm(s.duracaoMs / 1000) : "—"}
       ${s.velMax ? " · vel. máx " + s.velMax + " km/h" : ""} · ${esc(s.ficheiro || s.id)}</div>
     ${grafico(voltas, melhor)}
@@ -304,12 +310,12 @@ vistas.contadores = (el) => {
   const leit = Object.values(ultimasLeituras(E.contadores, kartId)).sort((a, b) => a.nome.localeCompare(b.nome));
   const hist = doKart(E.contadores).sort((a, b) => b.em.localeCompare(a.em) || a.nome.localeCompare(b.nome)).slice(0, 300);
   el.innerHTML = `
-    <div class="row"><h2>Contadores</h2><span class="spacer"></span><button class="ghost" id="leituraManual">Inserir leitura manual</button></div>
-    <div class="grid">${leit.map((c) => `<div class="card kpi"><h3>${esc(c.nome === CONTADOR_BASE ? "Total (System)" : c.nome)}</h3>
+    <div class="head"><h2>Contadores</h2><span class="spacer"></span><button class="ghost" id="leituraManual">Inserir leitura manual</button></div>
+    <div class="grid kpis">${leit.map((c) => `<div class="card kpi"><h3>${esc(c.nome === CONTADOR_BASE ? "Total (System)" : c.nome)}</h3>
       <div class="v">${hm(c.segundos)}</div><div class="s">${km(c.metros)} km · ${c.origem === "manual" ? "manual" : "registador"} · ${dPT(c.em)}</div></div>`).join("")
       || '<div class="card empty">Sem leituras. Importa o ficheiro de contadores ou insere à mão.</div>'}</div>
-    <div class="card"><h3>Histórico de leituras</h3><table><thead><tr><th>Data</th><th>Contador</th><th class="n">Horas</th><th class="n">Km</th><th>Origem</th></tr></thead><tbody>
-    ${hist.map((h) => `<tr><td>${esc(h.em.replace("T", " ").slice(0, 16))}</td><td>${esc(h.nome)}</td><td class="n">${hm(h.segundos)}</td><td class="n">${km(h.metros)}</td><td class="muted">${esc(h.origem)}</td></tr>`).join("")}
+    <div class="card"><h3>Histórico de leituras</h3><table><thead><tr><th>Data</th><th>Contador</th><th class="n">Horas</th><th class="n">Km</th><th class="hide-m">Origem</th></tr></thead><tbody>
+    ${hist.map((h) => `<tr><td>${esc(h.em.replace("T", " ").slice(0, 16))}</td><td>${esc(h.nome)}</td><td class="n">${hm(h.segundos)}</td><td class="n">${km(h.metros)}</td><td class="muted hide-m">${esc(h.origem)}</td></tr>`).join("")}
     </tbody></table>
     <div class="hint">As manutenções contam a partir do contador <strong>System</strong> (total do aparelho, não se reinicia). Unidades deduzidas do ficheiro (segundos e metros): confirma com o menu Contadores do aparelho.</div></div>`;
   $("#leituraManual").onclick = () => dialogo("Leitura manual do contador", `
@@ -388,29 +394,30 @@ vistas.manutencao = (el) => {
   const registo = doKart(E.manutencoes).sort((a, b) => b.data.localeCompare(a.data));
   const kart = E.karts.find((k) => k.id === kartId);
   const verif = VERIFICACOES_SESSAO[kart?.plano];
-  el.innerHTML = `<div class="row"><h2>Manutenção</h2><span class="spacer"></span>
-      <select id="plano" style="width:auto"><option value="">Aplicar plano…</option>
+  const intervalo = (t) => [t.intervaloHoras && t.intervaloHoras + " h", t.intervaloKm && t.intervaloKm + " km", t.intervaloDias && t.intervaloDias + " dias"].filter(Boolean).join(" / ");
+  el.innerHTML = `<div class="head"><h2>Manutenção</h2><span class="spacer"></span>
+      <select id="plano"><option value="">Aplicar plano…</option>
         ${Object.entries(PLANOS).map(([c, p]) => `<option value="${c}">${esc(p.nome)}</option>`).join("")}</select>
       <button class="primary" id="novaTarefa">Nova tarefa</button></div>
-    ${verif ? `<div class="card" style="margin-bottom:14px"><h3>Verificar em cada sessão · <a href="ajuda-manutencao.html#sessao" target="_blank">como fazer</a></h3><div class="f2">
+    ${verif ? `<div class="card"><h3>Verificar em cada sessão · <a href="ajuda-manutencao.html#sessao" target="_blank">como fazer</a></h3><div class="checklist">
       <div><strong>Antes</strong><ul>${verif.antes.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>
       <div><strong>Depois</strong><ul>${verif.depois.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div></div></div>` : ""}
-    <div class="card"><table><thead><tr><th>Estado</th><th>Tarefa</th><th>Intervalo</th><th>Usado</th><th style="width:140px">Progresso</th><th>Falta</th><th></th></tr></thead><tbody>
-    ${tarefas.map((t) => `<tr><td><span class="pill ${t.estado}">${ESTADO[t.estado]}</span></td>
-      <td><strong>${esc(t.nome)}</strong><br><span class="muted">${esc(t.componente || "")}</span>
-        ${ajudaDe(t) ? ` · <a href="ajuda-manutencao.html#${ajudaDe(t)}" target="_blank">como fazer</a>` : ""}</td>
-      <td class="muted">${[t.intervaloHoras && t.intervaloHoras + " h", t.intervaloKm && t.intervaloKm + " km", t.intervaloDias && t.intervaloDias + " dias"].filter(Boolean).join(" / ")}</td>
-      <td>${t.usadoHoras} h · ${t.usadoKm} km<br><span class="muted">desde ${dPT(t.ultData)}${t.ultSegundos == null ? " · à espera da 1.ª leitura" : ""}</span></td>
-      <td><div class="meter"><div style="width:${Math.min(t.pct, 100)}%;background:${corPct(t.pct)}"></div></div><span class="muted">${t.pct}%</span></td>
-      <td>${faltaTxt(t.falta)}</td>
-      <td class="n"><button class="ghost" data-feito="${t.id}">Feito</button> <button class="link" data-editar="${t.id}">editar</button></td></tr>`).join("")
-      || '<tr><td colspan="7" class="empty">Sem tarefas.</td></tr>'}
-    </tbody></table></div>
-    <div class="card" style="margin-top:14px"><h3>Histórico de manutenções</h3><table><thead><tr><th>Data</th><th>Tarefa</th><th class="n">Horas motor</th><th class="n">Km</th><th class="n">Custo</th><th>Notas</th><th></th></tr></thead><tbody>
-    ${registo.map((l) => `<tr><td>${dPT(l.data)}</td><td>${esc(l.descricao)}</td><td class="n">${l.segundos != null ? hm(l.segundos) : ""}</td><td class="n">${l.metros != null ? km(l.metros) : ""}</td>
-      <td class="n">${eur(l.custo)}</td><td class="muted">${esc(l.notas || "")}</td><td class="n"><button class="link danger" data-apagar="${l.id}">apagar</button></td></tr>`).join("")
+    <div class="card"><h3>Tarefas</h3><div class="tarefas">
+    ${tarefas.map((t) => `<div class="tarefa ${t.estado}">
+      <div class="estado"><span class="pill ${t.estado}">${ESTADO[t.estado]}</span></div>
+      <div class="info"><div class="nome">${esc(t.nome)}</div>
+        <div class="sub">${esc(t.componente || "")}${t.componente && ajudaDe(t) ? " · " : ""}${ajudaDe(t) ? `<a href="ajuda-manutencao.html#${ajudaDe(t)}" target="_blank">como fazer</a>` : ""}</div></div>
+      <div class="prog"><div class="meter"><div style="width:${Math.min(t.pct, 100)}%;background:${corPct(t.pct)}"></div></div>
+        <div class="sub">${t.usadoHoras} h · ${t.usadoKm} km de ${intervalo(t) || "—"} · <strong>${t.pct}%</strong><br>desde ${dPT(t.ultData)}${t.ultSegundos == null ? " · à espera da 1.ª leitura" : ""}</div></div>
+      <div class="falta">${faltaTxt(t.falta)}</div>
+      <div class="btns"><button class="ghost" data-feito="${t.id}">Feito</button><button class="link" data-editar="${t.id}">editar</button></div>
+    </div>`).join("") || '<div class="empty">Sem tarefas.</div>'}
+    </div></div>
+    <div class="card"><h3>Histórico de manutenções</h3><div class="tbl"><table><thead><tr><th>Data</th><th>Tarefa</th><th class="n hide-m">Horas motor</th><th class="n hide-m">Km</th><th class="n">Custo</th><th class="hide-m">Notas</th><th></th></tr></thead><tbody>
+    ${registo.map((l) => `<tr><td>${dPT(l.data)}</td><td>${esc(l.descricao)}</td><td class="n hide-m">${l.segundos != null ? hm(l.segundos) : ""}</td><td class="n hide-m">${l.metros != null ? km(l.metros) : ""}</td>
+      <td class="n">${eur(l.custo)}</td><td class="muted hide-m">${esc(l.notas || "")}</td><td class="n"><button class="link danger" data-apagar="${l.id}">apagar</button></td></tr>`).join("")
       || '<tr><td colspan="7" class="muted">Ainda nada registado.</td></tr>'}
-    </tbody></table></div>`;
+    </tbody></table></div></div>`;
   $("#plano").onchange = (e) => { const c = e.target.value; e.target.value = ""; if (c) aplicarPlano(c); };
   $("#novaTarefa").onclick = () => dialogo("Nova tarefa de manutenção", formTarefa(), (v) => {
     const base = leituraBase(E.contadores, kartId);
@@ -439,8 +446,8 @@ vistas.custos = (el) => {
   const despesas = E.despesas.filter((d) => !kartId || !d.kartId || d.kartId === kartId).sort((a, b) => b.data.localeCompare(a.data));
   const s = resumoCustos(doKart(E.manutencoes), despesas, doKart(E.sessoes));
   const maxCat = Math.max(1, ...s.porCategoria.map((c) => c.total));
-  el.innerHTML = `<div class="row"><h2>Custos</h2><span class="spacer"></span><button class="primary" id="novaDespesa">Nova despesa</button></div>
-    <div class="grid">
+  el.innerHTML = `<div class="head"><h2>Custos</h2><span class="spacer"></span><button class="primary" id="novaDespesa">Nova despesa</button></div>
+    <div class="grid kpis">
       <div class="card kpi"><h3>Total</h3><div class="v">${eur(s.total)}</div><div class="s">${s.desde ? "desde " + dPT(s.desde) : ""}</div></div>
       <div class="card kpi"><h3>Manutenção</h3><div class="v">${eur(s.manutencao)}</div><div class="s">registada no separador Manutenção</div></div>
       <div class="card kpi"><h3>Outras despesas</h3><div class="v">${eur(s.outras)}</div></div>
@@ -451,10 +458,10 @@ vistas.custos = (el) => {
         <div class="meter"><div style="width:${(c.total / maxCat) * 100}%;background:var(--accent)"></div></div></div>`).join("") || '<div class="muted">—</div>'}</div>
       <div class="card"><h3>Por mês</h3><table>${s.porMes.map((m) => `<tr><td>${esc(m.chave)}</td><td class="n">${eur(m.total)}</td></tr>`).join("") || '<tr><td class="muted">—</td></tr>'}</table></div>
     </div>
-    <div class="card"><h3>Despesas</h3><table><thead><tr><th>Data</th><th>Categoria</th><th>Descrição</th><th class="n">Valor</th><th></th></tr></thead><tbody>
-    ${despesas.map((d) => `<tr><td>${dPT(d.data)}</td><td>${esc(d.categoria)}</td><td>${esc(d.descricao)}${d.notas ? `<br><span class="muted">${esc(d.notas)}</span>` : ""}</td>
+    <div class="card"><h3>Despesas</h3><div class="tbl"><table><thead><tr><th>Data</th><th class="hide-m">Categoria</th><th>Descrição</th><th class="n">Valor</th><th></th></tr></thead><tbody>
+    ${despesas.map((d) => `<tr><td>${dPT(d.data)}</td><td class="hide-m">${esc(d.categoria)}</td><td>${esc(d.descricao)}<span class="show-m muted"> · ${esc(d.categoria)}</span>${d.notas ? `<br><span class="muted">${esc(d.notas)}</span>` : ""}</td>
       <td class="n">${eur(d.valor)}</td><td class="n"><button class="link danger" data-apagar="${d.id}">apagar</button></td></tr>`).join("")
-      || '<tr><td colspan="5" class="muted">Ainda sem despesas.</td></tr>'}</tbody></table></div>`;
+      || '<tr><td colspan="5" class="muted">Ainda sem despesas.</td></tr>'}</tbody></table></div></div>`;
   $("#novaDespesa").onclick = () => dialogo("Nova despesa", `
     <div class="f2"><div><label>Data</label><input name="data" type="date" value="${hoje()}" required></div>
     <div><label>Valor (€)</label><input name="valor" type="number" step="0.01" required></div></div>
@@ -471,7 +478,7 @@ vistas.custos = (el) => {
 vistas.conta = (el) => {
   const u = db.auth.currentUser;
   const k = E.karts.find((x) => x.id === kartId);
-  el.innerHTML = `<h2>Conta</h2>
+  el.innerHTML = `<div class="head"><h2>Conta</h2></div>
     <div class="grid">
       <div class="card"><h3>Sessão</h3><p>${esc(u.displayName || "")}<br><span class="muted">${esc(u.email || "")}</span></p>
         <button class="ghost" id="sair">Terminar sessão</button></div>
