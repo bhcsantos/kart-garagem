@@ -99,12 +99,23 @@ function desenhar() {
   if (!E) return;
   if (!E.karts.find((k) => k.id === kartId)) kartId = E.karts[0]?.id || "";
   guardar("kart", kartId);
+  arrancarTarefas();
   desenharKarts();
   if (!vistas[separador]) separador = "painel";
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === separador));
   document.querySelectorAll(".tab").forEach((s) => s.classList.toggle("active", s.id === separador));
   const el = $("#" + separador);
   try { vistas[separador](el); } catch (e) { console.error(e); el.innerHTML = `<div class="card empty">Erro: ${esc(e.message)}</div>`; }
+}
+
+/** Tarefas criadas antes de haver leitura do contador arrancam na leitura atual. */
+const aArrancar = new Set();
+function arrancarTarefas() {
+  const base = kartId && leituraBase(E.contadores, kartId);
+  if (!base) return;
+  const ops = doKart(E.tarefas).filter((t) => t.ultSegundos == null && !aArrancar.has(t.id))
+    .map((t) => (aArrancar.add(t.id), ["gravar", "tarefas", t.id, { ultSegundos: base.segundos, ultMetros: base.metros }]));
+  if (ops.length) db.emLote(ops).catch((e) => console.error("arrancar tarefas", e));
 }
 
 /* ---------------------------------------------------------------- karts */
