@@ -1,7 +1,7 @@
 import { configurado } from "./config.js";
 import { importarFicheiros } from "./xrk.js";
 import {
-  CONTADOR_BASE, TAREFAS_EXEMPLO, ultimasLeituras, leituraBase, tarefasComEstado, resumoCustos,
+  CONTADOR_BASE, TAREFAS_EXEMPLO, PLANOS, VERIFICACOES_SESSAO, ultimasLeituras, leituraBase, tarefasComEstado, resumoCustos,
 } from "./manutencao.js";
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -137,20 +137,39 @@ function dialogoKart(k = {}, depois) {
     <div class="f2"><div><label>Chassis</label><input name="chassis" value="${esc(k.chassis || "")}"></div>
     <div><label>Motor</label><input name="motor" value="${esc(k.motor || "")}"></div></div>
     <label>Notas</label><textarea name="notas" rows="2">${esc(k.notas || "")}</textarea>
-    ${k.id ? "" : `<label class="row" style="margin-top:12px"><input type="checkbox" name="exemplos" checked style="width:auto"> Criar tarefas de manutenção de exemplo</label>`}`,
+    ${k.id ? "" : `<label>Plano de manutenção</label><select name="plano">
+      ${Object.entries(PLANOS).map(([c, p]) => `<option value="${c}">${esc(p.nome)}</option>`).join("")}
+      <option value="exemplo">Genérico (intervalos de exemplo)</option><option value="">Nenhum (crio as minhas tarefas)</option></select>`}`,
   async (v) => {
     const dados = { nome: v.nome.trim(), chassis: v.chassis || null, motor: v.motor || null, notas: v.notas || null };
     if (k.id) return db.alterar("karts", k.id, dados);
-    const id = await db.adicionar("karts", { ...dados, criadoEm: agora() });
+    const id = await db.adicionar("karts", { ...dados, plano: PLANOS[v.plano] ? v.plano : null, criadoEm: agora() });
     kartId = id;
-    if (v.exemplos) {
-      await db.emLote(TAREFAS_EXEMPLO.map((t) => ["gravar", "tarefas", null, {
-        ...t, kartId: id, avisoPct: 85, ultSegundos: null, ultMetros: null, ultData: hoje(), ativa: true,
-        notas: "Intervalo de exemplo: ajusta ao teu motor/fabricante.",
-      }]));
-    }
+    const lista = PLANOS[v.plano]?.tarefas
+      || (v.plano === "exemplo" ? TAREFAS_EXEMPLO.map((t) => ({ ...t, notas: "Intervalo de exemplo: ajusta ao teu motor/fabricante." })) : []);
+    await db.emLote(lista.map((t) => ["gravar", "tarefas", null, novaTarefaPlano(t, id, null)]));
     depois?.(id);
   });
+}
+
+function novaTarefaPlano(t, kart, base) {
+  return { avisoPct: 85, ...t, kartId: kart, ultSegundos: base?.segundos ?? null, ultMetros: base?.metros ?? null, ultData: hoje(), ativa: true };
+}
+
+/** Aplica um plano ao kart atual: desativa as tarefas de exemplo e junta as do plano que faltam. */
+async function aplicarPlano(codigo) {
+  const plano = PLANOS[codigo];
+  const ativas = doKart(E.tarefas).filter((t) => t.ativa !== false);
+  const exemplo = ativas.filter((t) => (t.notas || "").startsWith("Intervalo de exemplo"));
+  const ficam = new Set(ativas.filter((t) => !exemplo.includes(t)).map((t) => t.nome.toLowerCase()));
+  const novas = plano.tarefas.filter((t) => !ficam.has(t.nome.toLowerCase()));
+  if (!confirm(`Aplicar o plano ${plano.nome}?\n\n• ${exemplo.length} tarefas de exemplo ficam desativadas (o histórico mantém-se)\n• ${novas.length} tarefas do plano são criadas, a contar a partir de agora`)) return;
+  const base = leituraBase(E.contadores, kartId);
+  await db.emLote([
+    ...exemplo.map((t) => ["gravar", "tarefas", t.id, { ativa: false }]),
+    ...novas.map((t) => ["gravar", "tarefas", null, novaTarefaPlano(t, kartId, base)]),
+    ["gravar", "karts", kartId, { plano: codigo }],
+  ]);
 }
 
 /* ---------------------------------------------------------------- diálogo */
@@ -364,7 +383,15 @@ vistas.manutencao = (el) => {
   if (!kartId) return semKart(el);
   const tarefas = tarefasComEstado(E.tarefas, E.contadores, kartId);
   const registo = doKart(E.manutencoes).sort((a, b) => b.data.localeCompare(a.data));
-  el.innerHTML = `<div class="row"><h2>Manutenção</h2><span class="spacer"></span><button class="primary" id="novaTarefa">Nova tarefa</button></div>
+  const kart = E.karts.find((k) => k.id === kartId);
+  const verif = VERIFICACOES_SESSAO[kart?.plano];
+  el.innerHTML = `<div class="row"><h2>Manutenção</h2><span class="spacer"></span>
+      <select id="plano" style="width:auto"><option value="">Aplicar plano…</option>
+        ${Object.entries(PLANOS).map(([c, p]) => `<option value="${c}">${esc(p.nome)}</option>`).join("")}</select>
+      <button class="primary" id="novaTarefa">Nova tarefa</button></div>
+    ${verif ? `<div class="card" style="margin-bottom:14px"><h3>Verificar em cada sessão</h3><div class="f2">
+      <div><strong>Antes</strong><ul>${verif.antes.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>
+      <div><strong>Depois</strong><ul>${verif.depois.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div></div></div>` : ""}
     <div class="card"><table><thead><tr><th>Estado</th><th>Tarefa</th><th>Intervalo</th><th>Usado</th><th style="width:140px">Progresso</th><th>Falta</th><th></th></tr></thead><tbody>
     ${tarefas.map((t) => `<tr><td><span class="pill ${t.estado}">${ESTADO[t.estado]}</span></td>
       <td><strong>${esc(t.nome)}</strong><br><span class="muted">${esc(t.componente || "")}</span></td>
@@ -380,6 +407,7 @@ vistas.manutencao = (el) => {
       <td class="n">${eur(l.custo)}</td><td class="muted">${esc(l.notas || "")}</td><td class="n"><button class="link danger" data-apagar="${l.id}">apagar</button></td></tr>`).join("")
       || '<tr><td colspan="7" class="muted">Ainda nada registado.</td></tr>'}
     </tbody></table></div>`;
+  $("#plano").onchange = (e) => { const c = e.target.value; e.target.value = ""; if (c) aplicarPlano(c); };
   $("#novaTarefa").onclick = () => dialogo("Nova tarefa de manutenção", formTarefa(), (v) => {
     const base = leituraBase(E.contadores, kartId);
     return db.adicionar("tarefas", {

@@ -3,6 +3,41 @@
 
 export const CONTADOR_BASE = "System"; // total do aparelho, não é reposto pelo utilizador
 
+const ROTAX = "Manual Rotax 125 MAX evo (ed. 04/2024), cap. 4, p. 8-9.";
+const CHASSIS = "Referência genérica (a OTK não publica intervalos): ajusta ao teu uso.";
+
+/** Planos de manutenção que se podem aplicar a um kart. */
+export const PLANOS = {
+  rotax125evo: {
+    nome: "Rotax 125 MAX evo (Senior/Junior/Mini/Micro)",
+    tarefas: [
+      { nome: "Filtro de combustível: inspecionar", componente: "Motor", intervaloHoras: 2, notas: `Verificar sujidade. ${ROTAX}` },
+      { nome: "Óleo da caixa: verificar nível", componente: "Motor", intervaloHoras: 2, notas: `Completar se necessário. ${ROTAX}` },
+      { nome: "Rolamento da campânula da embraiagem", componente: "Embraiagem", intervaloHoras: 2, notas: `Limpar e lubrificar; substituir se necessário. ${ROTAX}` },
+      { nome: "RAVE: limpar mangueiras", componente: "Motor", intervaloHoras: 2, notas: `Com ar comprimido. ${ROTAX}` },
+      { nome: "Filtro de ar: limpar e olear", componente: "Motor", intervaloHoras: 5, notas: `E depois de cada sessão à chuva; substituir se danificado. ${ROTAX}` },
+      { nome: "Engrenagens do veio de equilíbrio: inspecionar", componente: "Motor", intervaloHoras: 10, notas: `Substituir se gastas. ${ROTAX}` },
+      { nome: "Engrenagem do motor de arranque", componente: "Motor", intervaloHoras: 10, notas: `Limpar e lubrificar os vedantes dos rolamentos. ${ROTAX}` },
+      { nome: "Maxilas da embraiagem: inspecionar", componente: "Embraiagem", intervaloHoras: 10, notas: `Substituir se gastas. ${ROTAX}` },
+      { nome: "Silenciador: substituir material de amortecimento", componente: "Escape", intervaloHoras: 10, notas: ROTAX },
+      { nome: "Filtro de combustível: substituir", componente: "Motor", intervaloHoras: 50, intervaloDias: 365, notas: `Pelo menos uma vez por ano. ${ROTAX}` },
+      { nome: "Óleo da caixa: substituir", componente: "Motor", intervaloHoras: 50, intervaloDias: 365, notas: `Pelo menos uma vez por ano. ${ROTAX}` },
+      { nome: "Inspeção completa do motor (Service Center Rotax)", componente: "Motor", intervaloHoras: 50,
+        notas: `Pistão, cavilha e gaiola, biela e rolamentos, rolamentos da cambota, veio de equilíbrio, vedante da bomba de água. ${ROTAX}` },
+      { nome: "Corrente", componente: "Transmissão", intervaloKm: 500, notas: CHASSIS },
+      { nome: "Rolamentos do eixo", componente: "Chassis", intervaloKm: 1500, intervaloDias: 365, notas: CHASSIS },
+    ],
+  },
+};
+
+/** Verificações a cada sessão (não dependem de horas). */
+export const VERIFICACOES_SESSAO = {
+  rotax125evo: {
+    antes: ["Carreto: desgaste e deformação dos dentes", "Bomba de água: óleo ou água no furo de fuga do cárter", "Circuito de refrigeração: aperto e fugas"],
+    depois: ["Escape: lubrificar contra a corrosão"],
+  },
+};
+
 export const TAREFAS_EXEMPLO = [
   { nome: "Pistão e segmentos", componente: "Motor", intervaloHoras: 15 },
   { nome: "Revisão completa do motor", componente: "Motor", intervaloHoras: 30 },
