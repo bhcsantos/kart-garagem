@@ -1,0 +1,508 @@
+import { configurado } from "./config.js";
+import { importarFicheiros } from "./xrk.js";
+import {
+  CONTADOR_BASE, TAREFAS_EXEMPLO, ultimasLeituras, leituraBase, tarefasComEstado, resumoCustos,
+} from "./manutencao.js";
+
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const tVolta = (ms) => {
+  if (ms == null) return "—";
+  const m = Math.floor(ms / 60000), s = (ms % 60000) / 1000;
+  return m ? `${m}:${s.toFixed(3).padStart(6, "0")}` : s.toFixed(3);
+};
+const hm = (seg) => `${Math.floor(seg / 3600)}h${String(Math.floor((seg % 3600) / 60)).padStart(2, "0")}`;
+const km = (m) => (m / 1000).toLocaleString("pt-PT", { maximumFractionDigits: 1 });
+const eur = (v) => (v == null ? "—" : Number(v).toLocaleString("pt-PT", { style: "currency", currency: "EUR" }));
+const dPT = (iso) => (iso ? iso.slice(0, 10).split("-").reverse().join("/") : "—");
+const hoje = () => new Date().toISOString().slice(0, 10);
+const agora = () => new Date().toISOString().slice(0, 19);
+const num = (v) => (v === undefined || v === null || v === "" ? null : Number(v));
+const corPct = (p) => (p >= 100 ? "var(--bad)" : p >= 85 ? "var(--warn)" : "var(--ok)");
+const ESTADO = { ok: "OK", aviso: "Em breve", vencida: "Vencida" };
+const faltaTxt = (r) => (!r ? "—" : r.valor < 0 ? `passou ${Math.abs(r.valor)} ${r.unidade}` : `faltam ${r.valor} ${r.unidade}`);
+const CATEGORIAS = ["Pneus", "Combustível/óleo", "Peças", "Motor (oficina)", "Pista/treinos", "Inscrições", "Transporte", "Outros"];
+const guardado = (k, def) => { try { return localStorage.getItem(k) ?? def; } catch { return def; } };
+const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+
+let db = null;           // módulo db.js (carregado só se o Firebase estiver configurado)
+let E = null;            // estado: { karts, sessoes, contadores, tarefas, manutencoes, despesas }
+let kartId = guardado("kart", "");
+let separador = guardado("tab", "painel");
+let sessaoSel = null;
+
+/* ---------------------------------------------------------------- arranque */
+// Sem Firebase configurado, ou se o utilizador escolheu "Experimentar sem conta",
+// os dados ficam só neste browser (db-local.js).
+const local = await import("./db-local.js");
+db = !configurado() || local.ativo() ? local : await import("./db.js");
+let pararEscuta = null;
+db.aoMudarUtilizador(async (u) => {
+  pararEscuta?.();
+  E = null;
+  $("#login").hidden = !!u;
+  $("#app").hidden = !u;
+  if (!u) {
+    if (db === local && configurado()) location.reload(); // saiu do modo local: volta ao Firebase
+    return;
+  }
+  $("#quem").textContent = db === local ? "Conta (local)" : u.displayName || u.email;
+  db.guardarPerfil({ nome: u.displayName || null, email: u.email || null, ultimoAcesso: agora() }).catch(() => {});
+  pararEscuta = db.escutar((estado) => { E = estado; desenhar(); });
+});
+ligarLogin();
+
+function ligarLogin() {
+  const f = $("#loginForm"), msg = $("#loginMsg");
+  $("#semConta").onclick = () => {
+    if (db !== local) { local.entrarLocal(); location.reload(); } else local.entrarLocal();
+  };
+  if (!configurado()) {
+    $("#entrarGoogle").hidden = f.hidden = $("#ouSep").hidden = true;
+    msg.textContent = "O login ainda não está configurado neste site.";
+    return;
+  }
+  const erro = (e) => { msg.textContent = traduzErro(e); };
+  $("#entrarGoogle").onclick = () => db.entrarGoogle().catch(erro);
+  f.onsubmit = (ev) => {
+    ev.preventDefault();
+    const { email, senha } = Object.fromEntries(new FormData(f));
+    const acao = ev.submitter?.value === "criar" ? db.criarConta : db.entrarEmail;
+    acao(email, senha).catch(erro);
+  };
+  $("#recuperar").onclick = () => {
+    const email = f.email.value;
+    if (!email) return (msg.textContent = "Escreve o teu email primeiro.");
+    db.recuperar(email).then(() => (msg.textContent = "Enviámos um email para redefinir a palavra-passe.")).catch(erro);
+  };
+}
+
+function traduzErro(e) {
+  const c = e?.code || "";
+  if (c.includes("invalid-credential") || c.includes("wrong-password") || c.includes("user-not-found")) return "Email ou palavra-passe errados.";
+  if (c.includes("email-already-in-use")) return "Já existe uma conta com este email.";
+  if (c.includes("weak-password")) return "A palavra-passe tem de ter pelo menos 6 caracteres.";
+  if (c.includes("popup-closed")) return "";
+  return e?.message || String(e);
+}
+
+/* ---------------------------------------------------------------- navegação */
+document.querySelectorAll("#tabs button").forEach((b) => (b.onclick = () => mostrar(b.dataset.tab)));
+function mostrar(tab) {
+  separador = tab;
+  guardar("tab", tab);
+  desenhar();
+}
+
+const vistas = {};
+function desenhar() {
+  if (!E) return;
+  if (!E.karts.find((k) => k.id === kartId)) kartId = E.karts[0]?.id || "";
+  guardar("kart", kartId);
+  desenharKarts();
+  if (!vistas[separador]) separador = "painel";
+  document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === separador));
+  document.querySelectorAll(".tab").forEach((s) => s.classList.toggle("active", s.id === separador));
+  const el = $("#" + separador);
+  try { vistas[separador](el); } catch (e) { console.error(e); el.innerHTML = `<div class="card empty">Erro: ${esc(e.message)}</div>`; }
+}
+
+/* ---------------------------------------------------------------- karts */
+function desenharKarts() {
+  const sel = $("#kartSel");
+  sel.innerHTML = E.karts.map((k) => `<option value="${k.id}" ${k.id === kartId ? "selected" : ""}>${esc(k.nome)}</option>`).join("")
+    + `<option value="__novo">＋ Novo kart…</option>`;
+  sel.onchange = () => {
+    if (sel.value === "__novo") { sel.value = kartId; return dialogoKart(); }
+    kartId = sel.value;
+    sessaoSel = null;
+    desenhar();
+  };
+}
+
+function dialogoKart(k = {}, depois) {
+  dialogo(k.id ? "Editar kart" : "Novo kart", `
+    <label>Nome</label><input name="nome" required value="${esc(k.nome || "")}" placeholder="ex.: Kart 346">
+    <div class="f2"><div><label>Chassis</label><input name="chassis" value="${esc(k.chassis || "")}"></div>
+    <div><label>Motor</label><input name="motor" value="${esc(k.motor || "")}"></div></div>
+    <label>Notas</label><textarea name="notas" rows="2">${esc(k.notas || "")}</textarea>
+    ${k.id ? "" : `<label class="row" style="margin-top:12px"><input type="checkbox" name="exemplos" checked style="width:auto"> Criar tarefas de manutenção de exemplo</label>`}`,
+  async (v) => {
+    const dados = { nome: v.nome.trim(), chassis: v.chassis || null, motor: v.motor || null, notas: v.notas || null };
+    if (k.id) return db.alterar("karts", k.id, dados);
+    const id = await db.adicionar("karts", { ...dados, criadoEm: agora() });
+    kartId = id;
+    if (v.exemplos) {
+      await db.emLote(TAREFAS_EXEMPLO.map((t) => ["gravar", "tarefas", null, {
+        ...t, kartId: id, avisoPct: 85, ultSegundos: null, ultMetros: null, ultData: hoje(), ativa: true,
+        notas: "Intervalo de exemplo: ajusta ao teu motor/fabricante.",
+      }]));
+    }
+    depois?.(id);
+  });
+}
+
+/* ---------------------------------------------------------------- diálogo */
+function dialogo(titulo, campos, aoGuardar) {
+  const dlg = $("#dlg"), f = $("#dlgForm");
+  f.innerHTML = `<h2>${esc(titulo)}</h2>${campos}
+    <div class="actions"><button value="cancel" class="ghost" formnovalidate>Cancelar</button><button value="ok" class="primary">Guardar</button></div>`;
+  f.onsubmit = async (ev) => {
+    if (ev.submitter?.value !== "ok") return;
+    ev.preventDefault();
+    const dados = Object.fromEntries(new FormData(f).entries());
+    try { await aoGuardar(dados); dlg.close(); desenhar(); } catch (e) { alert(e.message); }
+  };
+  dlg.showModal();
+}
+
+function semKart(el) {
+  el.innerHTML = `<div class="card empty"><h2>Bem-vindo à Kart Garagem</h2>
+    <p>Começa por criar o teu kart. Depois importa os ficheiros do registador de dados (sessões e contadores).</p>
+    <button class="primary" id="primeiroKart">Criar kart</button></div>`;
+  $("#primeiroKart").onclick = () => dialogoKart();
+}
+
+const doKart = (lista) => lista.filter((x) => x.kartId === kartId);
+const ordenarSessoes = (l) => [...l].sort((a, b) => (b.data + b.hora).localeCompare(a.data + a.hora));
+
+/* ---------------------------------------------------------------- painel */
+vistas.painel = (el) => {
+  if (!kartId) return semKart(el);
+  const leit = ultimasLeituras(E.contadores, kartId);
+  const sys = leit[CONTADOR_BASE], usr = leit["Usr 1"];
+  const sessoes = ordenarSessoes(doKart(E.sessoes));
+  const tarefas = tarefasComEstado(E.tarefas, E.contadores, kartId);
+  const alertas = tarefas.filter((t) => t.estado !== "ok");
+  const custos = resumoCustos(doKart(E.manutencoes), E.despesas.filter((d) => !d.kartId || d.kartId === kartId), sessoes);
+  const melhores = {};
+  for (const s of sessoes) if (s.melhorMs > 30000 && (!melhores[s.pista] || s.melhorMs < melhores[s.pista].melhorMs)) melhores[s.pista] = s;
+  el.innerHTML = `
+  <div class="grid">
+    <div class="card kpi"><h3>Motor (total)</h3><div class="v">${sys ? hm(sys.segundos) : "—"}</div>
+      <div class="s">${sys ? km(sys.metros) + " km · lido " + dPT(sys.em) : "sem leitura: importa ou insere à mão"}</div></div>
+    <div class="card kpi"><h3>Contador parcial</h3><div class="v">${usr ? hm(usr.segundos) : "—"}</div>
+      <div class="s">${usr ? km(usr.metros) + " km (Usr 1)" : ""}</div></div>
+    <div class="card kpi"><h3>Sessões</h3><div class="v">${sessoes.length}</div>
+      <div class="s">${sessoes[0] ? "última " + dPT(sessoes[0].data) : ""}</div></div>
+    <div class="card kpi"><h3>Custos</h3><div class="v">${eur(custos.total)}</div>
+      <div class="s">${custos.porHora ? eur(custos.porHora) + " por hora de pista" : "regista custos no separador Custos"}</div></div>
+  </div>
+  <div class="grid">
+    <div class="card"><h3>Alertas de manutenção</h3>${alertas.length ? alertas.map((t) => `
+      <div class="alert ${t.estado}"><span class="pill ${t.estado}">${ESTADO[t.estado]}</span>
+        <div class="spacer"><strong>${esc(t.nome)}</strong> <span class="muted">${esc(t.componente || "")}</span><br>
+        <span class="muted">${faltaTxt(t.falta)} · ${t.pct}% do intervalo</span></div>
+        <button class="ghost" data-feito="${t.id}">Feito</button></div>`).join("")
+      : `<div class="muted">Tudo em dia.${tarefas[0] ? " Próxima: " + esc(tarefas[0].nome) + " (" + faltaTxt(tarefas[0].falta) + ")" : ""}</div>`}
+    </div>
+    <div class="card"><h3>Melhores voltas por pista</h3><table>
+      ${Object.values(melhores).map((s) => `<tr class="click" data-sid="${s.id}"><td>${esc(s.pista)}</td><td class="n"><strong>${tVolta(s.melhorMs)}</strong></td><td class="n muted">${dPT(s.data)}</td></tr>`).join("") || '<tr><td class="muted">—</td></tr>'}
+    </table></div>
+  </div>
+  <div class="card"><h3>Últimas sessões</h3>${tabelaSessoes(sessoes.slice(0, 8))}</div>`;
+  el.querySelectorAll("[data-feito]").forEach((b) => (b.onclick = () => dialogoFeito(tarefas.find((t) => t.id === b.dataset.feito))));
+  el.querySelectorAll("[data-sid]").forEach((r) => (r.onclick = () => { sessaoSel = r.dataset.sid; mostrar("sessoes"); }));
+};
+
+function tabelaSessoes(lista) {
+  if (!lista.length) return '<div class="empty">Ainda não há sessões. Carrega em “Importar”.</div>';
+  return `<table><thead><tr><th>Data</th><th>Hora</th><th>Pista</th><th class="n">Voltas</th><th class="n">Melhor</th><th class="n">Média</th></tr></thead><tbody>
+  ${lista.map((s) => `<tr class="click ${s.id === sessaoSel ? "sel" : ""}" data-sid="${s.id}"><td>${dPT(s.data)}</td><td>${esc(s.hora?.slice(0, 5))}</td>
+    <td>${esc(s.pista)}</td><td class="n">${s.nVoltas}</td><td class="n"><strong>${tVolta(s.melhorMs)}</strong></td><td class="n muted">${tVolta(s.mediaMs)}</td></tr>`).join("")}
+  </tbody></table>`;
+}
+
+/* ---------------------------------------------------------------- sessões */
+vistas.sessoes = (el) => {
+  if (!kartId) return semKart(el);
+  const todas = ordenarSessoes(doKart(E.sessoes));
+  const soCronometradas = guardado("soCron", "1") !== "0";
+  const lista = soCronometradas ? todas.filter((s) => s.melhorMs) : todas;
+  if (!sessaoSel || !lista.find((s) => s.id === sessaoSel)) sessaoSel = lista[0]?.id || null;
+  el.innerHTML = `<div class="row"><h2>Sessões</h2><span class="spacer"></span>
+      <label class="row" style="margin:0"><input type="checkbox" id="soCron" style="width:auto" ${soCronometradas ? "checked" : ""}> só sessões com voltas cronometradas</label></div>
+    <div class="split"><div class="card scroll" id="sessLista">${tabelaSessoes(lista)}</div><div class="card" id="sessDetalhe"></div></div>`;
+  $("#soCron").onchange = (e) => { guardar("soCron", e.target.checked ? "1" : "0"); desenhar(); };
+  el.querySelectorAll("#sessLista [data-sid]").forEach((r) => (r.onclick = () => {
+    sessaoSel = r.dataset.sid;
+    el.querySelectorAll("#sessLista tr").forEach((x) => x.classList.toggle("sel", x === r));
+    detalhe(todas.find((s) => s.id === sessaoSel));
+  }));
+  detalhe(todas.find((s) => s.id === sessaoSel));
+};
+
+function detalhe(s) {
+  const el = $("#sessDetalhe");
+  if (!s) { el.innerHTML = '<div class="empty">Escolhe uma sessão.</div>'; return; }
+  const voltas = s.voltas || [];
+  const melhor = voltas.filter((v) => v.tipo === "completa").reduce((a, v) => (!a || v.ms < a.ms ? v : a), null);
+  el.innerHTML = `
+    <div class="row"><h2 style="margin:0">${esc(s.pista)} · ${dPT(s.data)} ${esc(s.hora?.slice(0, 5))}</h2></div>
+    <div class="muted" style="margin:4px 0 12px">${esc(s.piloto)} · ${s.nVoltas} voltas · duração ${s.duracaoMs ? hm(s.duracaoMs / 1000) : "—"}
+      ${s.velMax ? " · vel. máx " + s.velMax + " km/h" : ""} · ${esc(s.ficheiro || s.id)}</div>
+    ${grafico(voltas, melhor)}
+    <table style="margin-top:12px"><thead><tr><th>Volta</th><th class="n">Tempo</th><th class="n">Dif. melhor</th><th></th></tr></thead><tbody>
+    ${voltas.map((v) => `<tr class="${melhor && v.n === melhor.n ? "best" : ""}"><td>${v.n}</td><td class="n">${tVolta(v.ms)}</td>
+      <td class="n">${melhor && v.tipo === "completa" ? (v.ms === melhor.ms ? "melhor" : "+" + ((v.ms - melhor.ms) / 1000).toFixed(3)) : ""}</td>
+      <td class="kind">${v.tipo === "completa" ? "" : v.tipo === "saida" ? "volta de saída" : "volta de entrada"}</td></tr>`).join("")
+      || '<tr><td colspan="4" class="muted">Sem voltas registadas (sessão curta ou sem dados).</td></tr>'}
+    </tbody></table>`;
+}
+
+function grafico(voltas, melhor) {
+  const pts = voltas.filter((v) => v.tipo === "completa");
+  if (pts.length < 2) return "";
+  const W = 560, H = 170, P = { l: 48, r: 10, t: 10, b: 22 };
+  const ys = pts.map((v) => v.ms), lo = Math.min(...ys), hi = Math.max(...ys), amp = Math.max(hi - lo, 200);
+  const x = (i) => P.l + (i / (pts.length - 1)) * (W - P.l - P.r);
+  const y = (ms) => P.t + ((ms - lo) / amp) * (H - P.t - P.b);
+  const linha = pts.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v.ms).toFixed(1)}`).join("");
+  const marcas = [lo, lo + amp / 2, lo + amp];
+  const eMelhor = (v) => melhor && v.n === melhor.n;
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Tempos por volta">
+    ${marcas.map((t) => `<line x1="${P.l}" x2="${W - P.r}" y1="${y(t)}" y2="${y(t)}" stroke="var(--line)"/><text x="${P.l - 6}" y="${y(t) + 4}" text-anchor="end">${tVolta(Math.round(t))}</text>`).join("")}
+    <path d="${linha}" fill="none" stroke="var(--accent)" stroke-width="2"/>
+    ${pts.map((v, i) => `<circle cx="${x(i)}" cy="${y(v.ms)}" r="${eMelhor(v) ? 5 : 3}" fill="${eMelhor(v) ? "var(--ok)" : "var(--accent)"}"><title>Volta ${v.n}: ${tVolta(v.ms)}</title></circle>
+      <text x="${x(i)}" y="${H - 6}" text-anchor="middle">${v.n}</text>`).join("")}
+  </svg>`;
+}
+
+/* ---------------------------------------------------------------- contadores */
+vistas.contadores = (el) => {
+  if (!kartId) return semKart(el);
+  const leit = Object.values(ultimasLeituras(E.contadores, kartId)).sort((a, b) => a.nome.localeCompare(b.nome));
+  const hist = doKart(E.contadores).sort((a, b) => b.em.localeCompare(a.em) || a.nome.localeCompare(b.nome)).slice(0, 300);
+  el.innerHTML = `
+    <div class="row"><h2>Contadores</h2><span class="spacer"></span><button class="ghost" id="leituraManual">Inserir leitura manual</button></div>
+    <div class="grid">${leit.map((c) => `<div class="card kpi"><h3>${esc(c.nome === CONTADOR_BASE ? "Total (System)" : c.nome)}</h3>
+      <div class="v">${hm(c.segundos)}</div><div class="s">${km(c.metros)} km · ${c.origem === "manual" ? "manual" : "registador"} · ${dPT(c.em)}</div></div>`).join("")
+      || '<div class="card empty">Sem leituras. Importa o ficheiro de contadores ou insere à mão.</div>'}</div>
+    <div class="card"><h3>Histórico de leituras</h3><table><thead><tr><th>Data</th><th>Contador</th><th class="n">Horas</th><th class="n">Km</th><th>Origem</th></tr></thead><tbody>
+    ${hist.map((h) => `<tr><td>${esc(h.em.replace("T", " ").slice(0, 16))}</td><td>${esc(h.nome)}</td><td class="n">${hm(h.segundos)}</td><td class="n">${km(h.metros)}</td><td class="muted">${esc(h.origem)}</td></tr>`).join("")}
+    </tbody></table>
+    <div class="hint">As manutenções contam a partir do contador <strong>System</strong> (total do aparelho, não se reinicia). Unidades deduzidas do ficheiro (segundos e metros): confirma com o menu Contadores do aparelho.</div></div>`;
+  $("#leituraManual").onclick = () => dialogo("Leitura manual do contador", `
+    <label>Contador</label><select name="nome"><option>System</option><option>Usr 1</option><option>Usr 2</option><option>Usr 3</option><option>Usr 4</option></select>
+    <div class="f2"><div><label>Horas (ex.: 185.4)</label><input name="horas" type="number" step="0.01" required></div>
+    <div><label>Km</label><input name="km" type="number" step="0.1" required></div></div>`,
+  (v) => gravarLeituras([{ nome: v.nome, segundos: Math.round(v.horas * 3600), metros: Math.round(v.km * 1000) }], "manual"));
+};
+
+/** Grava leituras novas (ignora as iguais à anterior) e arranca tarefas ainda sem ponto de partida. */
+async function gravarLeituras(itens, origem) {
+  const ant = ultimasLeituras(E.contadores, kartId);
+  const em = agora();
+  const ops = [];
+  for (const it of itens) {
+    const a = ant[it.nome];
+    if (a && a.segundos === it.segundos && a.metros === it.metros) continue;
+    ops.push(["gravar", "contadores", null, { kartId, em, nome: it.nome, segundos: it.segundos, metros: it.metros, origem }]);
+  }
+  const base = itens.find((i) => i.nome === CONTADOR_BASE);
+  if (base) {
+    for (const t of doKart(E.tarefas)) {
+      if (t.ultSegundos == null) ops.push(["gravar", "tarefas", t.id, { ultSegundos: base.segundos, ultMetros: base.metros }]);
+    }
+  }
+  await db.emLote(ops);
+  return ops.filter((o) => o[1] === "contadores").length;
+}
+
+/* ---------------------------------------------------------------- manutenção */
+function formTarefa(t = {}) {
+  const v = (k) => esc(t[k] ?? "");
+  return `<label>Nome</label><input name="nome" required value="${v("nome")}">
+    <label>Componente</label><input name="componente" list="comps" value="${v("componente")}">
+    <datalist id="comps"><option>Motor</option><option>Transmissão</option><option>Chassis</option><option>Travões</option><option>Pneus</option></datalist>
+    <label>Intervalo (preenche um ou mais; alerta quando o primeiro for atingido)</label>
+    <div class="f3"><div><input name="intervaloHoras" type="number" step="0.1" placeholder="horas" value="${v("intervaloHoras")}"></div>
+      <div><input name="intervaloKm" type="number" step="1" placeholder="km" value="${v("intervaloKm")}"></div>
+      <div><input name="intervaloDias" type="number" step="1" placeholder="dias" value="${v("intervaloDias")}"></div></div>
+    <div class="f2"><div><label>Avisar aos (% do intervalo)</label><input name="avisoPct" type="number" value="${v("avisoPct") || 85}"></div>
+      <div><label>Custo estimado (€)</label><input name="custoEst" type="number" step="0.01" value="${v("custoEst")}"></div></div>
+    ${t.id ? "" : `<label>Já usado desde a última vez (se não foi feito agora)</label>
+      <div class="f2"><div><input name="jaHoras" type="number" step="0.1" placeholder="horas já feitas"></div><div><input name="jaKm" type="number" step="1" placeholder="km já feitos"></div></div>`}
+    <label>Notas</label><textarea name="notas" rows="2">${v("notas")}</textarea>`;
+}
+
+const valoresTarefa = (v) => ({
+  nome: v.nome.trim(), componente: v.componente || null,
+  intervaloHoras: num(v.intervaloHoras), intervaloKm: num(v.intervaloKm), intervaloDias: num(v.intervaloDias),
+  avisoPct: num(v.avisoPct) || 85, custoEst: num(v.custoEst), notas: v.notas || null,
+});
+
+function dialogoFeito(t) {
+  if (!t) return;
+  dialogo(`Registar: ${t.nome}`, `
+    <div class="f2"><div><label>Data</label><input name="data" type="date" value="${hoje()}" required></div>
+    <div><label>Custo (€)</label><input name="custo" type="number" step="0.01" value="${t.custoEst ?? ""}"></div></div>
+    <label>Notas</label><textarea name="notas" rows="2" placeholder="peças, oficina, observações"></textarea>
+    <div class="hint">O contador desta tarefa volta a zero com a última leitura do registador.</div>`,
+  async (v) => {
+    const base = leituraBase(E.contadores, kartId);
+    const seg = base?.segundos ?? null, met = base?.metros ?? null;
+    await db.emLote([
+      ["gravar", "tarefas", t.id, { ultSegundos: seg, ultMetros: met, ultData: v.data }],
+      ["gravar", "manutencoes", null, { kartId, tarefaId: t.id, data: v.data, descricao: t.nome, segundos: seg, metros: met, custo: num(v.custo), notas: v.notas || null }],
+    ]);
+  });
+}
+
+vistas.manutencao = (el) => {
+  if (!kartId) return semKart(el);
+  const tarefas = tarefasComEstado(E.tarefas, E.contadores, kartId);
+  const registo = doKart(E.manutencoes).sort((a, b) => b.data.localeCompare(a.data));
+  el.innerHTML = `<div class="row"><h2>Manutenção</h2><span class="spacer"></span><button class="primary" id="novaTarefa">Nova tarefa</button></div>
+    <div class="card"><table><thead><tr><th>Estado</th><th>Tarefa</th><th>Intervalo</th><th>Usado</th><th style="width:140px">Progresso</th><th>Falta</th><th></th></tr></thead><tbody>
+    ${tarefas.map((t) => `<tr><td><span class="pill ${t.estado}">${ESTADO[t.estado]}</span></td>
+      <td><strong>${esc(t.nome)}</strong><br><span class="muted">${esc(t.componente || "")}</span></td>
+      <td class="muted">${[t.intervaloHoras && t.intervaloHoras + " h", t.intervaloKm && t.intervaloKm + " km", t.intervaloDias && t.intervaloDias + " dias"].filter(Boolean).join(" / ")}</td>
+      <td>${t.usadoHoras} h · ${t.usadoKm} km<br><span class="muted">desde ${dPT(t.ultData)}${t.ultSegundos == null ? " · à espera da 1.ª leitura" : ""}</span></td>
+      <td><div class="meter"><div style="width:${Math.min(t.pct, 100)}%;background:${corPct(t.pct)}"></div></div><span class="muted">${t.pct}%</span></td>
+      <td>${faltaTxt(t.falta)}</td>
+      <td class="n"><button class="ghost" data-feito="${t.id}">Feito</button> <button class="link" data-editar="${t.id}">editar</button></td></tr>`).join("")
+      || '<tr><td colspan="7" class="empty">Sem tarefas.</td></tr>'}
+    </tbody></table></div>
+    <div class="card" style="margin-top:14px"><h3>Histórico de manutenções</h3><table><thead><tr><th>Data</th><th>Tarefa</th><th class="n">Horas motor</th><th class="n">Km</th><th class="n">Custo</th><th>Notas</th><th></th></tr></thead><tbody>
+    ${registo.map((l) => `<tr><td>${dPT(l.data)}</td><td>${esc(l.descricao)}</td><td class="n">${l.segundos != null ? hm(l.segundos) : ""}</td><td class="n">${l.metros != null ? km(l.metros) : ""}</td>
+      <td class="n">${eur(l.custo)}</td><td class="muted">${esc(l.notas || "")}</td><td class="n"><button class="link danger" data-apagar="${l.id}">apagar</button></td></tr>`).join("")
+      || '<tr><td colspan="7" class="muted">Ainda nada registado.</td></tr>'}
+    </tbody></table></div>`;
+  $("#novaTarefa").onclick = () => dialogo("Nova tarefa de manutenção", formTarefa(), (v) => {
+    const base = leituraBase(E.contadores, kartId);
+    return db.adicionar("tarefas", {
+      ...valoresTarefa(v), kartId, ativa: true, ultData: hoje(),
+      ultSegundos: base ? base.segundos - Math.round((num(v.jaHoras) || 0) * 3600) : null,
+      ultMetros: base ? base.metros - Math.round((num(v.jaKm) || 0) * 1000) : null,
+    });
+  });
+  el.querySelectorAll("[data-feito]").forEach((b) => (b.onclick = () => dialogoFeito(tarefas.find((t) => t.id === b.dataset.feito))));
+  el.querySelectorAll("[data-editar]").forEach((b) => (b.onclick = () => {
+    const t = tarefas.find((x) => x.id === b.dataset.editar);
+    dialogo("Editar tarefa", formTarefa(t) + `<div class="hint"><button type="button" class="link danger" id="removerTarefa">Remover esta tarefa</button></div>`,
+      (v) => db.alterar("tarefas", t.id, valoresTarefa(v)));
+    $("#removerTarefa").onclick = async () => {
+      if (confirm("Remover esta tarefa?")) { await db.alterar("tarefas", t.id, { ativa: false }); $("#dlg").close(); }
+    };
+  }));
+  el.querySelectorAll("[data-apagar]").forEach((b) => (b.onclick = () => {
+    if (confirm("Apagar este registo?")) db.apagar("manutencoes", b.dataset.apagar);
+  }));
+};
+
+/* ---------------------------------------------------------------- custos */
+vistas.custos = (el) => {
+  const despesas = E.despesas.filter((d) => !kartId || !d.kartId || d.kartId === kartId).sort((a, b) => b.data.localeCompare(a.data));
+  const s = resumoCustos(doKart(E.manutencoes), despesas, doKart(E.sessoes));
+  const maxCat = Math.max(1, ...s.porCategoria.map((c) => c.total));
+  el.innerHTML = `<div class="row"><h2>Custos</h2><span class="spacer"></span><button class="primary" id="novaDespesa">Nova despesa</button></div>
+    <div class="grid">
+      <div class="card kpi"><h3>Total</h3><div class="v">${eur(s.total)}</div><div class="s">${s.desde ? "desde " + dPT(s.desde) : ""}</div></div>
+      <div class="card kpi"><h3>Manutenção</h3><div class="v">${eur(s.manutencao)}</div><div class="s">registada no separador Manutenção</div></div>
+      <div class="card kpi"><h3>Outras despesas</h3><div class="v">${eur(s.outras)}</div></div>
+      <div class="card kpi"><h3>Custo por hora de pista</h3><div class="v">${eur(s.porHora)}</div><div class="s">${s.horasPista} h em sessões gravadas</div></div>
+    </div>
+    <div class="grid">
+      <div class="card"><h3>Por categoria</h3>${s.porCategoria.map((c) => `<div style="margin:6px 0"><div class="row"><span>${esc(c.chave)}</span><span class="spacer"></span><strong>${eur(c.total)}</strong></div>
+        <div class="meter"><div style="width:${(c.total / maxCat) * 100}%;background:var(--accent)"></div></div></div>`).join("") || '<div class="muted">—</div>'}</div>
+      <div class="card"><h3>Por mês</h3><table>${s.porMes.map((m) => `<tr><td>${esc(m.chave)}</td><td class="n">${eur(m.total)}</td></tr>`).join("") || '<tr><td class="muted">—</td></tr>'}</table></div>
+    </div>
+    <div class="card"><h3>Despesas</h3><table><thead><tr><th>Data</th><th>Categoria</th><th>Descrição</th><th class="n">Valor</th><th></th></tr></thead><tbody>
+    ${despesas.map((d) => `<tr><td>${dPT(d.data)}</td><td>${esc(d.categoria)}</td><td>${esc(d.descricao)}${d.notas ? `<br><span class="muted">${esc(d.notas)}</span>` : ""}</td>
+      <td class="n">${eur(d.valor)}</td><td class="n"><button class="link danger" data-apagar="${d.id}">apagar</button></td></tr>`).join("")
+      || '<tr><td colspan="5" class="muted">Ainda sem despesas.</td></tr>'}</tbody></table></div>`;
+  $("#novaDespesa").onclick = () => dialogo("Nova despesa", `
+    <div class="f2"><div><label>Data</label><input name="data" type="date" value="${hoje()}" required></div>
+    <div><label>Valor (€)</label><input name="valor" type="number" step="0.01" required></div></div>
+    <label>Categoria</label><select name="categoria">${CATEGORIAS.map((c) => `<option>${c}</option>`).join("")}</select>
+    <label>Descrição</label><input name="descricao"><label>Notas</label><textarea name="notas" rows="2"></textarea>
+    ${kartId ? `<label class="row" style="margin-top:12px"><input type="checkbox" name="doKart" checked style="width:auto"> Só deste kart</label>` : ""}`,
+  (v) => db.adicionar("despesas", { data: v.data, valor: num(v.valor), categoria: v.categoria, descricao: v.descricao || "", notas: v.notas || null, kartId: v.doKart ? kartId : null }));
+  el.querySelectorAll("[data-apagar]").forEach((b) => (b.onclick = () => {
+    if (confirm("Apagar esta despesa?")) db.apagar("despesas", b.dataset.apagar);
+  }));
+};
+
+/* ---------------------------------------------------------------- conta */
+vistas.conta = (el) => {
+  const u = db.auth.currentUser;
+  const k = E.karts.find((x) => x.id === kartId);
+  el.innerHTML = `<h2>Conta</h2>
+    <div class="grid">
+      <div class="card"><h3>Sessão</h3><p>${esc(u.displayName || "")}<br><span class="muted">${esc(u.email || "")}</span></p>
+        <button class="ghost" id="sair">Terminar sessão</button></div>
+      <div class="card"><h3>Kart atual</h3>${k ? `<p><strong>${esc(k.nome)}</strong><br><span class="muted">${esc([k.chassis, k.motor].filter(Boolean).join(" · "))}</span></p>
+        <div class="row"><button class="ghost" id="editarKart">Editar</button><button class="link danger" id="apagarKart">Apagar kart e os seus dados</button></div>` : '<p class="muted">Nenhum.</p>'}</div>
+      <div class="card"><h3>Os teus dados</h3><p class="muted">Exporta tudo num ficheiro JSON, ou apaga todos os dados guardados (a conta de login mantém-se).</p>
+        <div class="row"><button class="ghost" id="exportar">Exportar JSON</button><button class="link danger" id="apagarTudo">Apagar todos os dados</button></div></div>
+    </div>
+    <p class="muted"><a href="ajuda.html">Ajuda</a> · <a href="privacidade.html">Privacidade</a></p>`;
+  $("#sair").onclick = () => db.sair();
+  if (k) {
+    $("#editarKart").onclick = () => dialogoKart(k);
+    $("#apagarKart").onclick = async () => {
+      const n = E.sessoes.filter((s) => s.kartId === k.id).length;
+      if (!confirm(`Apagar o kart "${k.nome}" com ${n} sessões, contadores, tarefas e manutenções? Não dá para desfazer.`)) return;
+      const ops = [];
+      for (const c of ["sessoes", "contadores", "tarefas", "manutencoes", "despesas"]) {
+        for (const d of E[c]) if (d.kartId === k.id) ops.push(["apagar", c, d.id]);
+      }
+      ops.push(["apagar", "karts", k.id]);
+      await db.emLote(ops);
+    };
+  }
+  $("#exportar").onclick = () => {
+    const blob = new Blob([JSON.stringify(E, null, 1)], { type: "application/json" });
+    const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `kart-garagem-${hoje()}.json` });
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+  $("#apagarTudo").onclick = async () => {
+    if (prompt('Isto apaga TODOS os teus karts, sessões, contadores, manutenções e despesas. Escreve "APAGAR" para confirmar.') !== "APAGAR") return;
+    await db.apagarTudo();
+  };
+};
+
+/* ---------------------------------------------------------------- importar */
+$("#importar").onclick = () => {
+  if (!E) return;
+  if (!kartId) return dialogoKart();
+  $("#ficheiros").click();
+};
+$("#importarPasta").onclick = () => { if (E && kartId) $("#pasta").click(); };
+$("#ficheiros").onchange = (e) => importar([...e.target.files], e.target);
+$("#pasta").onchange = (e) => importar([...e.target.files], e.target);
+
+async function importar(ficheiros, input) {
+  input.value = "";
+  ficheiros = ficheiros.filter((f) => /\.(xrz|hrz|xri|csv)$|_odo_\.bin$/i.test(f.name));
+  if (!ficheiros.length) return alert("Não encontrei ficheiros do registador (.xrz, .hrz, .xri, summary1.csv, _odo_.bin).");
+  const painel = $("#progresso"), txt = $("#progressoTxt"), barra = $("#progressoBarra");
+  painel.hidden = false;
+  try {
+    const r = await importarFicheiros(ficheiros, (i, n, nome) => {
+      txt.textContent = `A ler ${i}/${n}: ${nome}`;
+      barra.style.width = `${(100 * i) / n}%`;
+    });
+    const existentes = new Map(doKart(E.sessoes).map((s) => [s.id, s]));
+    const ops = [];
+    for (const s of r.sessoes) {
+      const id = `${kartId}_${s.id}`;
+      const ant = existentes.get(id);
+      if (ant && (ant.temDados || !s.temDados)) continue;
+      ops.push(["gravar", "sessoes", id, { ...s, id: undefined, ficheiro: s.id, kartId, importadoEm: agora() }]);
+    }
+    txt.textContent = `A guardar ${ops.length} sessões…`;
+    await db.emLote(ops);
+    const nCont = r.contadores ? await gravarLeituras(r.contadores, "registador") : 0;
+    txt.textContent = `Feito: ${ops.length} sessões novas ou atualizadas, ${nCont} leituras de contadores novas.`;
+  } catch (e) {
+    console.error(e);
+    txt.textContent = "Erro ao importar: " + e.message;
+  }
+  setTimeout(() => (painel.hidden = true), 6000);
+}
+
+/* ---------------------------------------------------------------- PWA */
+if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});

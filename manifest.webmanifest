@@ -1,0 +1,14 @@
+{
+  "name": "Kart Garagem",
+  "short_name": "Kart Garagem",
+  "description": "Tempos por volta, contadores do motor, manutenção e custos do teu kart.",
+  "lang": "pt",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#111418",
+  "theme_color": "#0e7490",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

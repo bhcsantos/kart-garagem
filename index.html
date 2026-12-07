@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kart Garagem</title>
+<meta name="description" content="Tempos por volta, contadores do motor, manutenção e custos do teu kart.">
+<meta name="theme-color" content="#0e7490">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<section id="login" class="login" hidden>
+  <div class="card login-card">
+    <div class="brand"><span class="flag"></span> Kart Garagem</div>
+    <p class="muted">Tempos, contadores do motor, manutenção e custos do teu kart.</p>
+    <button id="entrarGoogle" class="primary wide">Entrar com Google</button>
+    <div class="ou" id="ouSep">ou</div>
+    <form id="loginForm">
+      <label>Email</label><input name="email" type="email" autocomplete="email" required>
+      <label>Palavra-passe</label><input name="senha" type="password" autocomplete="current-password" required minlength="6">
+      <div class="actions"><button value="criar" class="ghost">Criar conta</button><button value="entrar" class="primary">Entrar</button></div>
+      <p class="hint"><button type="button" class="link" id="recuperar">Esqueci-me da palavra-passe</button></p>
+    </form>
+    <p id="loginMsg" class="erro"></p>
+    <button id="semConta" class="ghost wide">Experimentar sem conta</button>
+    <p class="hint">Sem conta, os dados ficam só neste aparelho.</p>
+    <p class="hint"><a href="ajuda.html">Ajuda</a> · <a href="privacidade.html">Privacidade</a></p>
+  </div>
+</section>
+
+<div id="app" hidden>
+<header>
+  <div class="brand"><span class="flag"></span> Kart Garagem</div>
+  <select id="kartSel" aria-label="Kart"></select>
+  <nav id="tabs">
+    <button data-tab="painel" class="active">Painel</button>
+    <button data-tab="sessoes">Sessões</button>
+    <button data-tab="contadores">Contadores</button>
+    <button data-tab="manutencao">Manutenção</button>
+    <button data-tab="custos">Custos</button>
+    <button data-tab="conta" title="Conta"><span id="quem">Conta</span></button>
+  </nav>
+  <div class="row">
+    <button id="importar" class="primary">Importar</button>
+    <button id="importarPasta" class="ghost" title="Escolher a pasta com os ficheiros descarregados">Pasta…</button>
+  </div>
+  <input id="ficheiros" type="file" multiple accept=".xrz,.hrz,.xri,.csv,.bin" hidden>
+  <input id="pasta" type="file" webkitdirectory hidden>
+</header>
+
+<div id="progresso" class="sync" hidden>
+  <strong id="progressoTxt">—</strong>
+  <div class="bar"><div id="progressoBarra"></div></div>
+</div>
+
+<main>
+  <section id="painel" class="tab active"></section>
+  <section id="sessoes" class="tab"></section>
+  <section id="contadores" class="tab"></section>
+  <section id="manutencao" class="tab"></section>
+  <section id="custos" class="tab"></section>
+  <section id="conta" class="tab"></section>
+</main>
+</div>
+
+<dialog id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

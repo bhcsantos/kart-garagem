@@ -1,0 +1,71 @@
+// Firebase: autenticação e Firestore. Os dados de cada piloto ficam em
+// users/{uid}/... e funcionam offline (sobem quando houver rede).
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {
+  getAuth, onAuthStateChanged, GoogleAuthProvider, signInWithPopup,
+  signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut,
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {
+  initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
+  collection, doc, onSnapshot, addDoc, setDoc, updateDoc, deleteDoc, getDocs, writeBatch,
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { firebaseConfig } from "./config.js";
+
+const app = initializeApp(firebaseConfig);
+export const auth = getAuth(app);
+const db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
+
+export const COLECOES = ["karts", "sessoes", "contadores", "tarefas", "manutencoes", "despesas"];
+
+export const entrarGoogle = () => signInWithPopup(auth, new GoogleAuthProvider());
+export const entrarEmail = (e, p) => signInWithEmailAndPassword(auth, e, p);
+export const criarConta = (e, p) => createUserWithEmailAndPassword(auth, e, p);
+export const recuperar = (e) => sendPasswordResetEmail(auth, e);
+export const sair = () => signOut(auth);
+export const aoMudarUtilizador = (cb) => onAuthStateChanged(auth, cb);
+
+const uid = () => auth.currentUser.uid;
+const col = (nome) => collection(db, "users", uid(), nome);
+const limpar = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
+
+/** Escuta todas as coleções do utilizador; chama cb(estado) a cada alteração. */
+export function escutar(cb) {
+  const estado = Object.fromEntries(COLECOES.map((c) => [c, []]));
+  const pendentes = new Set(COLECOES);
+  const parar = COLECOES.map((c) => onSnapshot(col(c), (snap) => {
+    estado[c] = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    pendentes.delete(c);
+    if (!pendentes.size) cb(estado);
+  }, (e) => console.error(c, e)));
+  return () => parar.forEach((f) => f());
+}
+
+export const adicionar = (c, dados) => addDoc(col(c), limpar(dados)).then((r) => r.id);
+export const gravar = (c, id, dados) => setDoc(doc(col(c), id), limpar(dados), { merge: true });
+export const alterar = (c, id, dados) => updateDoc(doc(col(c), id), limpar(dados));
+export const apagar = (c, id) => deleteDoc(doc(col(c), id));
+
+/** Várias escritas em lotes de 400 (o limite do Firestore é 500). */
+export async function emLote(ops) {
+  for (let i = 0; i < ops.length; i += 400) {
+    const b = writeBatch(db);
+    for (const [tipo, c, id, dados] of ops.slice(i, i + 400)) {
+      const ref = id ? doc(col(c), id) : doc(col(c));
+      if (tipo === "apagar") b.delete(ref);
+      else b.set(ref, limpar(dados), { merge: true });
+    }
+    await b.commit();
+  }
+}
+
+/** Apaga todos os dados do utilizador (não apaga a conta de login). */
+export async function apagarTudo() {
+  const ops = [];
+  for (const c of COLECOES) for (const d of (await getDocs(col(c))).docs) ops.push(["apagar", c, d.id]);
+  await emLote(ops);
+  await deleteDoc(doc(db, "users", uid())).catch(() => {});
+}
+
+export async function guardarPerfil(dados) {
+  await setDoc(doc(db, "users", uid()), limpar(dados), { merge: true });
+}

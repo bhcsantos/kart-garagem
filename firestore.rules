@@ -1,0 +1,50 @@
+rules_version = '2';
+
+// Cada piloto só vê e altera os seus dados: users/{uid}/...
+// A partilha com família/equipa (como nos postos) fica para a próxima fase: ver PENDENTES.md.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function dono(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+    function tamanhoOk() {
+      return request.resource.data.size() <= 40;
+    }
+    function temKart() {
+      return request.resource.data.kartId is string;
+    }
+
+    match /users/{uid} {
+      allow read, delete: if dono(uid);
+      allow create, update: if dono(uid) && tamanhoOk();
+
+      match /karts/{id} {
+        allow read, delete: if dono(uid);
+        allow create, update: if dono(uid) && tamanhoOk() && request.resource.data.nome is string;
+      }
+      match /sessoes/{id} {
+        allow read, delete: if dono(uid);
+        allow create, update: if dono(uid) && tamanhoOk() && temKart()
+          && (!('voltas' in request.resource.data) || request.resource.data.voltas.size() <= 500);
+      }
+      match /contadores/{id} {
+        allow read, delete: if dono(uid);
+        allow create, update: if dono(uid) && tamanhoOk() && temKart()
+          && request.resource.data.segundos is int && request.resource.data.metros is int;
+      }
+      match /tarefas/{id} {
+        allow read, delete: if dono(uid);
+        allow create, update: if dono(uid) && tamanhoOk() && temKart();
+      }
+      match /manutencoes/{id} {
+        allow read, delete: if dono(uid);
+        allow create, update: if dono(uid) && tamanhoOk() && temKart();
+      }
+      match /despesas/{id} {
+        allow read, delete: if dono(uid);
+        allow create, update: if dono(uid) && tamanhoOk();
+      }
+    }
+  }
+}

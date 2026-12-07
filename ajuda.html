@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ajuda · Kart Garagem</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="doc">
+<p><a href="./">← Voltar à app</a></p>
+<h1>Ajuda</h1>
+
+<h2>1. Criar o kart</h2>
+<p>Na primeira entrada carrega em <strong>Criar kart</strong>. Podes ter vários karts; escolhes o atual na lista do topo.
+Ao criar, a app junta tarefas de manutenção de exemplo (pistão, vela, corrente…): ajusta os intervalos ao teu motor.</p>
+
+<h2>2. Importar sessões e contadores</h2>
+<p>Carrega em <strong>Importar</strong> e escolhe os ficheiros descarregados do registador de dados, ou em <strong>Pasta…</strong> para escolher a pasta inteira:</p>
+<ul>
+  <li><code>a_NNNN.xrz</code> / <code>a_NNNN.hrz</code>: sessões com as voltas;</li>
+  <li><code>a_NNNN.xri</code> e <code>summary1.csv</code>: resumos (data, pista, duração);</li>
+  <li><code>_odo_.bin</code>: contadores de horas e km do motor.</li>
+</ul>
+<p>Podes importar a mesma pasta várias vezes: só entram as sessões novas e as leituras de contadores que mudaram.</p>
+<p>A app Android (em preparação) vai descarregar estes ficheiros diretamente do registador por WiFi, logo à saída da pista.</p>
+
+<h2>3. Manutenção</h2>
+<p>Cada tarefa tem um intervalo em horas, km e/ou dias. O alerta aparece quando o primeiro for atingido (por omissão avisa aos 85%).
+As horas e km contam a partir do contador <strong>System</strong> do registador, que não é reposto a zero.
+Quando fizeres a tarefa, carrega em <strong>Feito</strong>: fica no histórico (com o custo) e o contador da tarefa recomeça.</p>
+
+<h2>4. Custos</h2>
+<p>Regista despesas (pneus, peças, pista, inscrições…). O custo da manutenção entra automaticamente.
+A app calcula o total, por categoria, por mês e o custo por hora de pista.</p>
+
+<h2>5. Sem rede</h2>
+<p>A app guarda os dados no aparelho e envia-os para a nuvem quando houver ligação.</p>
+
+<p class="muted">Kart Garagem é um projeto independente, sem ligação a fabricantes de registadores de dados. Os nomes de produtos pertencem aos respetivos donos.</p>
+</div>
+</body>
+</html>
