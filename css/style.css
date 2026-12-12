@@ -86,6 +86,11 @@ tr.sel td { background: var(--accent-soft); }
 .tbl { overflow-x: auto; margin: 0 -4px; }
 tr.dia td { padding-top: 16px; border-bottom: 1px solid var(--line); font-size: 13px; background: transparent; }
 tr.dia:first-child td { padding-top: 6px; }
+tr.dia { cursor: pointer; user-select: none; }
+tr.dia:hover td { color: var(--accent); }
+tr.dia .chev { display: inline-block; width: 0; height: 0; margin: 0 8px 1px 0; vertical-align: middle;
+  border-left: 5px solid currentColor; border-top: 4px solid transparent; border-bottom: 4px solid transparent; transition: transform .15s; }
+tr.dia.aberto .chev { transform: rotate(90deg); }
 .show-m { display: none; }
 @media (max-width: 700px) { .show-m { display: inline; } }
 .best td { font-weight: 700; color: var(--ok); }

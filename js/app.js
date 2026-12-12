@@ -243,24 +243,42 @@ vistas.painel = (el) => {
   <div class="card"><h3>Últimas sessões</h3>${tabelaSessoes(sessoes.slice(0, 8))}</div>`;
   el.querySelectorAll("[data-feito]").forEach((b) => (b.onclick = () => dialogoFeito(tarefas.find((t) => t.id === b.dataset.feito))));
   el.querySelectorAll("[data-sid]").forEach((r) => (r.onclick = () => { sessaoSel = r.dataset.sid; mostrar("sessoes"); }));
+  ligarDias(el);
 };
+
+// Dias abertos na lista de sessões (o mais recente abre por omissão).
+const diasAbertos = new Set();
+let diasIniciados = false;
 
 function tabelaSessoes(lista) {
   if (!lista.length) return '<div class="empty">Ainda não há sessões. Carrega em “Importar”.</div>';
   // Agrupado por dia (mais recente primeiro); dentro do dia, pela hora de entrada em pista.
   const dias = new Map();
   for (const s of lista) (dias.get(s.data) || dias.set(s.data, []).get(s.data)).push(s);
-  const corpo = [...dias.entries()].sort((a, b) => String(b[0]).localeCompare(String(a[0]))).map(([data, ss]) => {
-    ss.sort((a, b) => String(a.hora || "").localeCompare(String(b.hora || "")));
+  const ordem = [...dias.keys()].sort((a, b) => String(b).localeCompare(String(a)));
+  if (!diasIniciados) { diasIniciados = true; diasAbertos.add(ordem[0]); }
+  const corpo = ordem.map((data) => {
+    const ss = dias.get(data).sort((a, b) => String(a.hora || "").localeCompare(String(b.hora || "")));
+    const aberto = diasAbertos.has(data);
     const pistas = [...new Set(ss.map((s) => s.pista).filter(Boolean))].join(", ");
     const tempos = ss.map((s) => s.melhorMs).filter(Boolean);
     const melhorDia = tempos.length ? Math.min(...tempos) : null;
-    return `<tr class="dia"><td colspan="5"><strong>${diaSemana(data)} ${dPT(data)}</strong> · ${esc(pistas || "—")}
+    return `<tr class="dia ${aberto ? "aberto" : ""}" data-dia="${esc(data)}"><td colspan="4"><span class="chev"></span><strong>${diaSemana(data)} ${dPT(data)}</strong> · ${esc(pistas || "—")}
         <span class="muted">· ${ss.length} ${ss.length === 1 ? "sessão" : "sessões"}${melhorDia ? " · melhor " + tVolta(melhorDia) : ""}</span></td></tr>`
-      + ss.map((s, i) => `<tr class="click ${s.id === sessaoSel ? "sel" : ""}" data-sid="${s.id}"><td class="muted">${i + 1}.ª</td><td>${esc(s.hora?.slice(0, 5) || "—")}</td>
+      + ss.map((s) => `<tr class="click ${s.id === sessaoSel ? "sel" : ""}" data-sid="${s.id}" data-de="${esc(data)}" ${aberto ? "" : "hidden"}><td>${esc(s.hora?.slice(0, 5) || "—")}</td>
         <td class="n">${s.nVoltas}</td><td class="n ${s.melhorMs && s.melhorMs === melhorDia ? "best" : ""}"><strong>${tVolta(s.melhorMs)}</strong></td><td class="n muted hide-m">${tVolta(s.mediaMs)}</td></tr>`).join("");
   }).join("");
-  return `<table class="sessoes"><thead><tr><th>Sessão</th><th>Entrada</th><th class="n">Voltas</th><th class="n">Melhor</th><th class="n hide-m">Média</th></tr></thead><tbody>${corpo}</tbody></table>`;
+  return `<table class="sessoes"><thead><tr><th>Entrada</th><th class="n">Voltas</th><th class="n">Melhor</th><th class="n hide-m">Média</th></tr></thead><tbody>${corpo}</tbody></table>`;
+}
+
+/** Abre/fecha um dia ao tocar no cabeçalho, sem redesenhar a página. */
+function ligarDias(el) {
+  el.querySelectorAll("tr.dia").forEach((r) => (r.onclick = () => {
+    const d = r.dataset.dia, abrir = !diasAbertos.has(d);
+    abrir ? diasAbertos.add(d) : diasAbertos.delete(d);
+    r.classList.toggle("aberto", abrir);
+    el.querySelectorAll("tr[data-de]").forEach((x) => { if (x.dataset.de === d) x.hidden = !abrir; });
+  }));
 }
 
 /* ---------------------------------------------------------------- sessões */
@@ -271,6 +289,8 @@ vistas.sessoes = (el) => {
   const soCronometradas = guardado("soCron", "1") !== "0";
   const lista = soCronometradas ? todas.filter((s) => s.melhorMs) : todas;
   if (!sessaoSel || !lista.find((s) => s.id === sessaoSel)) sessaoSel = lista[0]?.id || null;
+  const diaSel = lista.find((s) => s.id === sessaoSel)?.data;
+  if (diaSel) diasAbertos.add(diaSel);
   el.innerHTML = `<div class="head"><h2>Sessões</h2><span class="spacer"></span>
       ${curtas.length ? `<button class="ghost" id="removerCurtas">Remover ${curtas.length} sessões curtas (até 2 voltas)</button>` : ""}
       <label class="row" style="margin:0;gap:6px"><input type="checkbox" id="soCron" style="width:auto" ${soCronometradas ? "checked" : ""}> só com voltas cronometradas</label></div>
@@ -280,6 +300,7 @@ vistas.sessoes = (el) => {
     if (!confirm(`Remover ${curtas.length} sessões com até 2 voltas? As horas do motor não mudam (vêm dos contadores).`)) return;
     await db.emLote(curtas.map((s) => ["apagar", "sessoes", s.id]));
   };
+  ligarDias($("#sessLista"));
   el.querySelectorAll("#sessLista [data-sid]").forEach((r) => (r.onclick = () => {
     sessaoSel = r.dataset.sid;
     el.querySelectorAll("#sessLista tr").forEach((x) => x.classList.toggle("sel", x === r));
