@@ -292,8 +292,10 @@ function tabelaSessoes(lista) {
     const pistas = [...new Set(ss.map((s) => s.pista).filter(Boolean))].join(", ");
     const tempos = ss.map((s) => s.melhorMs).filter(Boolean);
     const melhorDia = tempos.length ? Math.min(...tempos) : null;
+    const temps = ss.map((s) => s.tempAparelho).filter((t) => t != null);
+    const tempDia = temps.length ? `${Math.round(Math.min(...temps))}${Math.round(Math.max(...temps)) !== Math.round(Math.min(...temps)) ? "–" + Math.round(Math.max(...temps)) : ""} °C` : "";
     return `<tr class="dia ${aberto ? "aberto" : ""}" data-dia="${esc(data)}"><td colspan="4"><span class="chev"></span><strong>${diaSemana(data)} ${dPT(data)}</strong> · ${esc(pistas || "—")}
-        <span class="muted">· ${ss.length} ${ss.length === 1 ? "sessão" : "sessões"}${melhorDia ? " · melhor " + tVolta(melhorDia) : ""}</span></td></tr>`
+        <span class="muted">· ${ss.length} ${ss.length === 1 ? "sessão" : "sessões"}${melhorDia ? " · melhor " + tVolta(melhorDia) : ""}${tempDia ? " · ≈ " + tempDia : ""}</span></td></tr>`
       + ss.map((s) => `<tr class="click ${s.id === sessaoSel ? "sel" : ""}" data-sid="${s.id}" data-de="${esc(data)}" ${aberto ? "" : "hidden"}><td>${esc(s.hora?.slice(0, 5) || "—")}</td>
         <td class="n">${s.nVoltas}</td><td class="n ${s.melhorMs && s.melhorMs === melhorDia ? "best" : ""}"><strong>${tVolta(s.melhorMs)}</strong></td><td class="n muted hide-m">${tVolta(s.mediaMs)}</td></tr>`).join("");
   }).join("");
@@ -398,7 +400,7 @@ function detalhe(s, voltaSel = null) {
     ${s.pistaAuto ? `<div class="muted" style="font-size:13px">O registador gravou ${esc(s.pistaRegistador || "sem pista")}; juntada a ${esc(s.pista)} ${s.pistaAuto === "gps" ? "pela localização" : "por ser a única pista com nome"}.</div>` : ""}
     <div class="muted" style="margin:4px 0 12px">${esc(s.piloto)} · ${s.nVoltas} voltas · duração ${s.duracaoMs ? hm(s.duracaoMs / 1000) : "—"}
       ${s.velMax ? " · vel. máx " + s.velMax + " km/h" : ""} · ${esc(s.ficheiro || s.id)}</div>
-    ${s.tempAparelho != null || s.bateriaV != null ? `<div class="muted" style="margin:-8px 0 12px;font-size:13px" title="Medido pelos sensores internos do registador, não por sondas ligadas ao kart">Dentro do registador: ${s.tempAparelho != null ? "temperatura " + s.tempAparelho.toLocaleString("pt-PT") + " °C" : ""}${s.tempAparelho != null && s.bateriaV != null ? " · " : ""}${s.bateriaV != null ? "bateria própria " + s.bateriaV.toLocaleString("pt-PT", { minimumFractionDigits: 2 }) + " V" : ""}</div>` : ""}
+    ${s.tempAparelho != null ? `<div class="muted" style="margin:-8px 0 12px;font-size:13px" title="Medida pelo sensor interno do registador; ao sol pode ficar acima da temperatura do ar">Temperatura do ar ≈ ${Math.round(s.tempAparelho)} °C</div>` : ""}
     ${grafico(voltas, melhor)}
     <table style="margin-top:12px"><thead><tr><th>Volta</th><th class="n">Tempo</th><th class="n">Dif. melhor</th>${comVel ? '<th class="n">Vel. máx</th><th class="n hide-m">Vel. mín</th><th class="n hide-m">Rot. máx</th>' : ""}<th></th></tr></thead><tbody>
     ${voltas.map((v) => `<tr class="${melhor && v.n === melhor.n ? "best" : ""} ${v.n === voltaSel ? "sel" : ""}"><td>${v.n}</td><td class="n">${tVolta(v.ms)}</td>
