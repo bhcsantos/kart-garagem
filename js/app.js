@@ -423,14 +423,16 @@ async function obterTelemetria(id) {
 }
 
 /** Amostras de uma volta, com distância percorrida (m) e tempo desde o início da volta (s). */
-function cortarVolta(T, v) {
+function cortarVolta(T, v, ref = T) {
   const passo = 1000 / T.hz;
+  // Cada sessão guarda posições relativas ao seu próprio centro: passa-se para o referencial da volta principal.
+  const dx = (T.lon0 - ref.lon0) * 111320 * Math.cos(ref.lat0 * Math.PI / 180), dy = (T.lat0 - ref.lat0) * 110574;
   const i0 = Math.max(0, Math.round((v.fim - v.ms - T.t0) / passo)), i1 = Math.min(T.n - 1, Math.round((v.fim - T.t0) / passo));
   const P = [];
   let d = 0;
   for (let i = i0; i <= i1; i++) {
     if (P.length) d += ((T.vel[i] + T.vel[i - 1]) / 2 / 36) * (passo / 1000);
-    P.push({ d, t: (i - i0) * passo / 1000, vel: T.vel[i] / 10, rpm: T.rpm[i], x: T.x[i] / 10, y: T.y[i] / 10, ax: T.ax[i] / 50, ay: T.ay[i] / 50 });
+    P.push({ d, t: (i - i0) * passo / 1000, vel: T.vel[i] / 10, rpm: T.rpm[i], x: T.x[i] / 10 + dx, y: T.y[i] / 10 + dy, ax: T.ax[i] / 50, ay: T.ay[i] / 50 });
   }
   return P;
 }
@@ -450,22 +452,46 @@ async function mostrarTelemetria(s, voltaSel, melhor) {
   const voltas = T.voltas.filter((v) => v.ms > 0);
   const tipoDe = (v) => (s.voltas || []).find((x) => x.n === v.n)?.tipo;
   const nome = (v) => `Volta ${v.n} · ${tVolta(v.ms)}${melhor && v.n === melhor.n ? " (melhor)" : tipoDe(v) === "saida" ? " (entrada)" : tipoDe(v) === "entrada" ? " (saída)" : ""}`;
+  // Voltas de outras sessões na mesma pista: a melhor de sempre e a melhor do dia.
+  const naPista = (E.sessoes || []).filter((x) => x.kartId === s.kartId && x.pista === s.pista && x.melhorMs);
+  // Voltas cortadas (ex.: 16 s numa pista de 50 s) não contam: abaixo de 80 % da mediana das melhores.
+  const mediana = naPista.map((x) => x.melhorMs).sort((a, b) => a - b)[Math.floor(naPista.length / 2)] || 0;
+  const comTel = naPista.filter((x) => x.temTelemetria && x.melhorVolta != null && x.melhorMs >= mediana * 0.8);
+  const melhorDe = (l) => l.reduce((a, x) => (!a || x.melhorMs < a.melhorMs ? x : a), null);
+  const externas = [];
+  const sempre = melhorDe(comTel), doDia = melhorDe(comTel.filter((x) => x.data === s.data));
+  if (sempre && sempre.id !== s.id) externas.push({ chave: `${sempre.id}|${sempre.melhorVolta}`, sess: sempre, rotulo: `Melhor de sempre em ${sempre.pista}` });
+  if (doDia && doDia.id !== s.id && doDia !== sempre) externas.push({ chave: `${doDia.id}|${doDia.melhorVolta}`, sess: doDia, rotulo: "Melhor do dia" });
+  const quando = (x) => `${diaSemana(x.data)} ${dPT(x.data).slice(0, 5)} ${(x.hora || "").slice(0, 5)}`;
   if (telemEscolha.sid !== s.id || voltaSel != null) {
     const a = voltaSel ?? melhor?.n ?? voltas[0]?.n;
-    telemEscolha = { sid: s.id, volta: a, comp: melhor && a !== melhor.n ? melhor.n : null };
+    telemEscolha = { sid: s.id, volta: a, comp: melhor && a !== melhor.n ? String(melhor.n) : externas[0]?.chave || null };
   }
   const va = voltas.find((v) => v.n === telemEscolha.volta) || voltas[0];
-  const vb = voltas.find((v) => v.n === telemEscolha.comp && v !== va) || null;
   if (!va) { caixa.innerHTML = '<div class="muted">A telemetria não tem voltas.</div>'; return; }
-  const A = cortarVolta(T, va), B = vb ? cortarVolta(T, vb) : null;
+  const A = cortarVolta(T, va);
+  let B = null, nomeB = "";
+  const ext = externas.find((e) => e.chave === telemEscolha.comp);
+  if (ext) {
+    let TB = null;
+    try { TB = await obterTelemetria(ext.sess.id); } catch (e) { console.error(e); }
+    if (caixa !== $("#telem")) return;
+    const v = TB?.voltas.find((x) => x.n === ext.sess.melhorVolta);
+    if (v) { B = cortarVolta(TB, v, T); nomeB = `${ext.rotulo}: ${tVolta(v.ms)} (${quando(ext.sess)}, volta ${v.n})`; }
+  } else {
+    const vb = voltas.find((v) => String(v.n) === telemEscolha.comp && v !== va);
+    if (vb) { B = cortarVolta(T, vb); nomeB = `Volta ${vb.n}`; }
+  }
   // Gráficos desenhados à largura real (texto legível no telemóvel).
   caixa.innerHTML = `
     <h3 style="margin-top:18px">Telemetria</h3>
     <div class="f2 telem-esc">
       <div><label>Volta</label><select id="telVolta">${voltas.map((v) => `<option value="${v.n}" ${v === va ? "selected" : ""}>${nome(v)}</option>`).join("")}</select></div>
-      <div><label>Comparar com</label><select id="telComp"><option value="">Nenhuma</option>${voltas.filter((v) => v !== va).map((v) => `<option value="${v.n}" ${v === vb ? "selected" : ""}>${nome(v)}</option>`).join("")}</select></div>
+      <div><label>Comparar com</label><select id="telComp"><option value="">Nenhuma</option>
+        ${externas.length ? `<optgroup label="Outras sessões">${externas.map((e) => `<option value="${e.chave}" ${e.chave === telemEscolha.comp ? "selected" : ""}>${e.rotulo} · ${tVolta(e.sess.melhorMs)} · ${quando(e.sess)}</option>`).join("")}</optgroup>` : ""}
+        <optgroup label="Desta sessão">${voltas.filter((v) => v !== va).map((v) => `<option value="${v.n}" ${String(v.n) === telemEscolha.comp ? "selected" : ""}>${nome(v)}</option>`).join("")}</optgroup></select></div>
     </div>
-    <div class="telem-leg"><span class="l-a"></span>Volta ${va.n}${vb ? `<span class="l-b"></span>Volta ${vb.n}` : ""}<span class="spacer"></span><span id="telLeitura" class="muted">Passa o dedo ou o rato pelos gráficos.</span></div>
+    <div class="telem-leg"><span class="l-a"></span>Volta ${va.n}${B ? `<span class="l-b"></span>${esc(nomeB)}` : ""}<span class="spacer"></span><span id="telLeitura" class="muted">Passa o dedo ou o rato pelos gráficos.</span></div>
     <div class="telem-grid">
       <div class="telem-mapa">${mapaVolta(A, B)}</div>
       <div class="telem-graf" id="telGraf"></div>
@@ -476,8 +502,8 @@ async function mostrarTelemetria(s, voltaSel, melhor) {
   graf.innerHTML = grafTelem("Velocidade", "km/h", A, B, (p) => p.vel) + grafTelem("Rotações", "rpm", A, B, (p) => p.rpm)
     + grafTelem("Força G lateral", "g", A, B, (p) => p.ay, true) + grafTelem("Travagem / aceleração", "g", A, B, (p) => p.ax, true)
     + (B ? grafDelta(A, B) : "");
-  $("#telVolta").onchange = (e) => { telemEscolha.volta = Number(e.target.value); if (telemEscolha.comp === telemEscolha.volta) telemEscolha.comp = null; mostrarTelemetria(s, null, melhor); };
-  $("#telComp").onchange = (e) => { telemEscolha.comp = e.target.value ? Number(e.target.value) : null; mostrarTelemetria(s, null, melhor); };
+  $("#telVolta").onchange = (e) => { telemEscolha.volta = Number(e.target.value); if (telemEscolha.comp === String(telemEscolha.volta)) telemEscolha.comp = null; mostrarTelemetria(s, null, melhor); };
+  $("#telComp").onchange = (e) => { telemEscolha.comp = e.target.value || null; mostrarTelemetria(s, null, melhor); };
   ligarCursor(caixa, A, B);
 }
 
