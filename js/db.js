@@ -7,7 +7,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
-  collection, doc, onSnapshot, addDoc, setDoc, updateDoc, deleteDoc, getDocs, writeBatch,
+  collection, doc, onSnapshot, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, writeBatch,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./config.js";
 
@@ -51,6 +51,8 @@ export const adicionar = (c, dados) => addDoc(col(c), limpar(dados)).then((r) =>
 export const gravar = (c, id, dados) => setDoc(doc(col(c), id), limpar(dados), { merge: true });
 export const alterar = (c, id, dados) => updateDoc(doc(col(c), id), limpar(dados));
 export const apagar = (c, id) => deleteDoc(doc(col(c), id));
+/** Lê um documento (para dados grandes que não se escutam, como a telemetria). */
+export const ler = async (c, id) => { const d = await getDoc(doc(col(c), id)); return d.exists() ? { id: d.id, ...d.data() } : null; };
 
 /** Várias escritas em lotes de 400 (o limite do Firestore é 500). */
 export async function emLote(ops) {
@@ -68,7 +70,7 @@ export async function emLote(ops) {
 /** Apaga todos os dados do utilizador (não apaga a conta de login). */
 export async function apagarTudo() {
   const ops = [];
-  for (const c of COLECOES) for (const d of (await getDocs(col(c))).docs) ops.push(["apagar", c, d.id]);
+  for (const c of [...COLECOES, "telemetria"]) for (const d of (await getDocs(col(c))).docs) ops.push(["apagar", c, d.id]);
   await emLote(ops);
   await deleteDoc(doc(db, "users", uid())).catch(() => {});
 }

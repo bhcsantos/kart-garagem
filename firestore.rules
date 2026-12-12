@@ -41,6 +41,12 @@ service cloud.firestore {
         allow read, delete: if dono(uid);
         allow create, update: if dono(uid) && tamanhoOk() && temKart();
       }
+      // Telemetria resumida de cada sessão (canais em base64; ~100 KB por sessão).
+      match /telemetria/{id} {
+        allow read, delete: if dono(uid);
+        allow create, update: if dono(uid) && tamanhoOk() && temKart()
+          && request.resource.data.vel is string && request.resource.data.vel.size() < 400000;
+      }
       match /despesas/{id} {
         allow read, delete: if dono(uid);
         allow create, update: if dono(uid) && tamanhoOk();

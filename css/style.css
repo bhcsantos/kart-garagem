@@ -206,3 +206,20 @@ dialog h2 { margin-bottom: 4px; }
   dialog { width: 100vw; max-width: 100vw; margin: auto 0 0; border-radius: 18px 18px 0 0; max-height: 92vh; }
   .login-card { padding: 20px; }
 }
+
+/* ---------- telemetria ---------- */
+:root { --comp: #d946ef; }
+@media (prefers-color-scheme: dark) { :root { --comp: #f0abfc; } }
+.telem-esc { margin-bottom: 8px; }
+.telem-leg { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; margin: 4px 0 8px; }
+.telem-leg .l-a, .telem-leg .l-b { display: inline-block; width: 18px; height: 3px; border-radius: 2px; background: var(--accent); margin-left: 4px; }
+.telem-leg .l-b { background: var(--comp); margin-left: 12px; }
+.telem-leg #telLeitura { font-variant-numeric: tabular-nums; }
+.telem-grid { display: grid; grid-template-columns: minmax(200px, 300px) 1fr; gap: 12px; align-items: start; }
+.telem-graf { touch-action: pan-y; cursor: crosshair; min-width: 0; }
+.telem-graf svg.tg { display: block; margin-bottom: 4px; }
+.tg text { font-size: 10px; fill: var(--muted); }
+.tg .tg-tit { font-size: 11px; font-weight: 600; fill: var(--ink); }
+.telem-escala { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); margin-top: 4px; }
+.telem-escala .barra-vel { flex: 1; height: 6px; border-radius: 3px; background: linear-gradient(90deg, hsl(0,75%,48%), hsl(65,75%,48%), hsl(130,75%,48%)); }
+@media (max-width: 1100px) { .telem-grid { grid-template-columns: 1fr; } .telem-mapa { max-width: 300px; margin: 0 auto; width: 100%; } }

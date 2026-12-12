@@ -51,18 +51,37 @@ function escrever(c, id, d, merge = true) {
   dados[c][id] = { ...(merge ? dados[c][id] : {}), ...limpar(d) };
 }
 export async function adicionar(c, d) { const id = novoId(); escrever(c, id, d, false); persistir(); return id; }
-export async function gravar(c, id, d) { escrever(c, id, d); persistir(); }
+export async function gravar(c, id, d) {
+  if (c === "telemetria") { grande.set(id, { id, ...d }); try { localStorage.setItem("kg-tel-" + id, JSON.stringify({ id, ...d })); } catch {} return; }
+  escrever(c, id, d); persistir();
+}
 export async function alterar(c, id, d) {
   if (!dados[c]?.[id]) throw new Error("Documento não existe");
   escrever(c, id, d); persistir();
 }
-export async function apagar(c, id) { delete dados[c]?.[id]; persistir(); }
+export async function apagar(c, id) {
+  if (c === "telemetria") { grande.delete(id); try { localStorage.removeItem("kg-tel-" + id); } catch {} return; }
+  delete dados[c]?.[id]; persistir();
+}
+// Telemetria: documentos grandes, fora do estado escutado (em memória e, se couber, no localStorage).
+const grande = new Map();
+export async function ler(c, id) {
+  if (c !== "telemetria") return dados[c]?.[id] ? { id, ...dados[c][id] } : null;
+  if (grande.has(id)) return grande.get(id);
+  try { const d = JSON.parse(localStorage.getItem("kg-tel-" + id)); if (d) return d; } catch {}
+  return null;
+}
 export async function emLote(ops) {
   for (const [tipo, c, id, d] of ops) {
+    if (c === "telemetria") { if (tipo === "apagar") await apagar(c, id); else await gravar(c, id, d); continue; }
     if (tipo === "apagar") delete dados[c]?.[id];
     else escrever(c, id || novoId(), d);
   }
   persistir();
 }
-export async function apagarTudo() { dados = {}; persistir(); }
+export async function apagarTudo() {
+  dados = {}; grande.clear();
+  try { Object.keys(localStorage).filter((k) => k.startsWith("kg-tel-")).forEach((k) => localStorage.removeItem(k)); } catch {}
+  persistir();
+}
 export async function guardarPerfil() {}

@@ -47,8 +47,9 @@ export function* registos(u8) {
 }
 
 /** Voltas completas (segmento 0) e metadados de uma sessão. */
-export async function lerSessao(u8) {
+export async function lerSessao(u8, comTelemetria = false) {
   const buf = await inflar(u8);
+  const telemetria = comTelemetria ? lerTelemetria(buf) : null;
   const voltas = new Map();
   const meta = {};
   for (const [tag, p] of registos(buf)) {
@@ -63,7 +64,7 @@ export async function lerSessao(u8) {
     }
   }
   const lista = [...voltas.values()].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  return { voltas: classificar(lista), meta };
+  return { voltas: classificar(lista), meta, telemetria };
 }
 
 /** Convenção do registador: 1.ª volta = saída, última = entrada, o resto completas. */
@@ -160,7 +161,7 @@ export async function importarFicheiros(ficheiros, progresso = () => {}) {
     if (m) {
       const ext = m[2].toLowerCase();
       if (ext === "xri") get(m[1]).xri = lerXri(bytes);
-      else get(m[1]).sessao = await lerSessao(bytes);
+      else get(m[1]).sessao = await lerSessao(bytes, true);
     } else if (/summary\d*\.csv$/i.test(nome)) {
       resumo = { ...resumo, ...lerResumoCsv(latin1.decode(bytes)) };
     } else if (/_odo_\.bin$/i.test(nome)) {
@@ -169,5 +170,142 @@ export async function importarFicheiros(ficheiros, progresso = () => {}) {
   }
   const ids = new Set([...Object.keys(porId), ...Object.keys(resumo)]);
   const sessoes = [...ids].sort().map((id) => montarSessao(id, { ...porId[id], resumo: resumo[id] }));
-  return { sessoes, contadores };
+  const telemetria = Object.fromEntries(Object.entries(porId).filter(([, v]) => v.sessao?.telemetria).map(([id, v]) => [id, v.sessao.telemetria]));
+  return { sessoes, contadores, telemetria };
+}
+
+/* ------------------------------------------------------------ telemetria */
+// Amostras no meio do ficheiro: "(S" t:u32 canal:u16 valor ")" e
+// "(M" t:u32 canal:u16 n:u16 valores ")" (n valores seguidos, ao ritmo do canal).
+// Canais (CHS, 112 bytes): índice u16 @0, nome @24, tipo @12, período µs @64, tamanho @72.
+// GPS (registos de 56 bytes): t ms @0, posição ECEF cm @16/@20/@24, velocidade cm/s @32/@36/@40.
+
+const HZ_TELEM = 10;
+
+function canais(buf) {
+  const out = {};
+  for (const [tag, p] of registos(buf)) {
+    if (tag !== "CHS" || p.length < 76) continue;
+    const dv = new DataView(p.buffer, p.byteOffset, p.byteLength);
+    const i = dv.getUint16(0, true);
+    out[i] = { nome: str0(p.subarray(24, 32)), tipo: p[12], periodo: dv.getUint32(64, true), tamanho: dv.getUint32(72, true) };
+  }
+  return out;
+}
+
+function meioFloat(h) {
+  const s = h & 0x8000 ? -1 : 1, e = (h >> 10) & 0x1f, f = h & 0x3ff;
+  if (e === 0) return s * f * 2 ** -24;
+  if (e === 31) return f ? NaN : s * Infinity;
+  return s * (1 + f / 1024) * 2 ** (e - 15);
+}
+
+/** Lê as amostras dos canais pedidos: { nome: [[t, valor], ...] }. */
+function amostras(buf, chs, nomes) {
+  const quero = {};
+  for (const [i, c] of Object.entries(chs)) if (nomes.includes(c.nome) && c.tamanho === 2) quero[i] = c;
+  const out = Object.fromEntries(nomes.map((n) => [n, []]));
+  const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  const n = buf.length;
+  const valor = (c, k) => (c.tipo === 0x0f ? dv.getUint16(k, true) : meioFloat(dv.getUint16(k, true)));
+  let i = 0;
+  while ((i = buf.indexOf(0x28, i)) >= 0 && i + 10 < n) {
+    const k = buf[i + 1];
+    if (k === 0x53 || k === 0x4d) {
+      const t = dv.getUint32(i + 2, true), ch = dv.getUint16(i + 6, true), c = quero[ch];
+      if (c) {
+        if (k === 0x53 && buf[i + 10] === 0x29) { out[c.nome].push([t, valor(c, i + 8)]); i += 11; continue; }
+        if (k === 0x4d) {
+          const cnt = dv.getUint16(i + 8, true), fim = i + 10 + cnt * 2;
+          if (fim < n && buf[fim] === 0x29) {
+            const passo = c.periodo / 1000;
+            for (let j = 0; j < cnt; j++) out[c.nome].push([t + j * passo, valor(c, i + 10 + j * 2)]);
+            i = fim + 1; continue;
+          }
+        }
+      }
+    }
+    i++;
+  }
+  return out;
+}
+
+/** Média das amostras perto de t (janela ± meia amostra de telemetria); avança o cursor. */
+function amostrador(lista) {
+  let j = 0;
+  return (t, meia = 500 / HZ_TELEM) => {
+    while (j < lista.length && lista[j][0] < t - meia) j++;
+    let s = 0, k = 0;
+    for (let m = j; m < lista.length && lista[m][0] < t + meia; m++) if (isFinite(lista[m][1])) { s += lista[m][1]; k++; }
+    return k ? s / k : NaN;
+  };
+}
+
+function ecefParaGeo(x, y, z) {
+  const a = 6378137, e2 = 6.69437999014e-3, b = a * Math.sqrt(1 - e2), ep2 = (a * a - b * b) / (b * b);
+  const p = Math.hypot(x, y), th = Math.atan2(z * a, p * b);
+  const lat = Math.atan2(z + ep2 * b * Math.sin(th) ** 3, p - e2 * a * Math.cos(th) ** 3);
+  return [lat * 180 / Math.PI, Math.atan2(y, x) * 180 / Math.PI];
+}
+
+const b64 = (ta) => {
+  const u8 = new Uint8Array(ta.buffer, ta.byteOffset, ta.byteLength);
+  let s = "";
+  for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+  return btoa(s);
+};
+export const deB64 = (s, Tipo) => {
+  const bin = atob(s), u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  return new Tipo(u8.buffer);
+};
+
+/** Telemetria resumida a 10 Hz, pronta a guardar (canais em base64), ou null. */
+export function lerTelemetria(buf) {
+  const gps = [];
+  const voltas = new Map();
+  for (const [tag, p] of registos(buf)) {
+    if (tag === "GPS" && p.length >= 44) {
+      const dv = new DataView(p.buffer, p.byteOffset, p.byteLength);
+      gps.push([dv.getUint32(0, true), dv.getInt32(16, true), dv.getInt32(20, true), dv.getInt32(24, true),
+        dv.getInt32(32, true), dv.getInt32(36, true), dv.getInt32(40, true)]);
+    } else if (tag === "LAP" && p.length >= 20 && p[1] === 0) {
+      const dv = new DataView(p.buffer, p.byteOffset, p.byteLength);
+      voltas.set(dv.getUint16(2, true), [dv.getUint16(2, true), dv.getUint32(4, true), dv.getUint32(16, true)]);
+    }
+  }
+  if (gps.length < 20) return null;
+  gps.sort((a, b) => a[0] - b[0]);
+  const chs = canais(buf);
+  const am = amostras(buf, chs, ["RPM", "AccX", "AccY"]);
+  const rpmEm = amostrador(am.RPM), axEm = amostrador(am.AccX), ayEm = amostrador(am.AccY);
+  const geo = gps.map((g) => ecefParaGeo(g[1] / 100, g[2] / 100, g[3] / 100));
+  const lat0 = geo.reduce((s, g) => s + g[0], 0) / geo.length, lon0 = geo.reduce((s, g) => s + g[1], 0) / geo.length;
+  const kx = 111320 * Math.cos(lat0 * Math.PI / 180), ky = 110574;
+  // Grelha regular a 10 Hz entre a primeira e a última posição GPS.
+  const t0 = gps[0][0], n = Math.floor((gps[gps.length - 1][0] - t0) / (1000 / HZ_TELEM)) + 1;
+  const vel = new Uint16Array(n), rpm = new Uint16Array(n), x = new Int16Array(n), y = new Int16Array(n);
+  const ax = new Int8Array(n), ay = new Int8Array(n);
+  let g = 0;
+  const lim = (v, a, b) => Math.max(a, Math.min(b, Math.round(v)));
+  for (let i = 0; i < n; i++) {
+    const t = t0 + i * (1000 / HZ_TELEM);
+    while (g + 1 < gps.length && gps[g + 1][0] <= t) g++;
+    const A = gps[g], B = gps[Math.min(g + 1, gps.length - 1)];
+    const f = B[0] > A[0] ? Math.min(1, Math.max(0, (t - A[0]) / (B[0] - A[0]))) : 0;
+    const mix = (k) => A[k] + (B[k] - A[k]) * f;
+    const ga = geo[g], gb = geo[Math.min(g + 1, geo.length - 1)];
+    vel[i] = lim(Math.hypot(mix(4), mix(5), mix(6)) * 0.36, 0, 65535);          // km/h × 10
+    x[i] = lim(((ga[1] + (gb[1] - ga[1]) * f) - lon0) * kx * 10, -32767, 32767); // decímetros
+    y[i] = lim(((ga[0] + (gb[0] - ga[0]) * f) - lat0) * ky * 10, -32767, 32767);
+    const r = rpmEm(t); rpm[i] = isFinite(r) ? lim(r, 0, 65535) : 0;
+    const vx = axEm(t), vy = ayEm(t);
+    ax[i] = isFinite(vx) ? lim(vx * 50, -127, 127) : 0;                          // g × 50
+    ay[i] = isFinite(vy) ? lim(vy * 50, -127, 127) : 0;
+  }
+  return {
+    v: 1, hz: HZ_TELEM, t0, n, lat0, lon0,
+    voltas: [...voltas.values()].sort((a, b) => a[0] - b[0]).map(([n, ms, fim]) => ({ n, ms, fim })),
+    vel: b64(vel), rpm: b64(rpm), x: b64(x), y: b64(y), ax: b64(ax), ay: b64(ay),
+  };
 }
