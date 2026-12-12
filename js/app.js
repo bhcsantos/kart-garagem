@@ -318,16 +318,19 @@ vistas.sessoes = (el) => {
   const curtas = todas.filter((s) => (s.nVoltas || 0) < MIN_VOLTAS);
   const modo = guardado("sessModo", "dias");
   const soCronometradas = guardado("soCron", "1") !== "0";
-  const lista = soCronometradas ? todas.filter((s) => s.melhorMs) : todas;
+  // Pista: filtro comum aos dois modos ("" = todas as pistas, só no modo por dia).
+  const pistas = [...new Set(todas.map((s) => s.pista).filter(Boolean))].sort();
+  let pistaFiltro = guardado("rankPista", "");
+  if (pistaFiltro && !pistas.includes(pistaFiltro)) pistaFiltro = "";
+  const lista = todas.filter((s) => (!soCronometradas || s.melhorMs) && (!pistaFiltro || s.pista === pistaFiltro));
   if (!sessaoSel || !todas.find((s) => s.id === sessaoSel)) sessaoSel = lista[0]?.id || null;
   const diaSel = lista.find((s) => s.id === sessaoSel)?.data;
   if (diaSel && !diasAbertos.has(diaSel)) { diasAbertos.clear(); diasAbertos.add(diaSel); }
 
   // Modo "voltas mais rápidas": todas as voltas cronometradas, de todas as sessões, por tempo.
-  const pistas = [...new Set(todas.map((s) => s.pista).filter(Boolean))].sort();
   const pilotos = [...new Set(todas.map((s) => s.piloto).filter(Boolean))].sort();
-  let pista = guardado("rankPista", "");
-  if (!pistas.includes(pista)) pista = todas.find((s) => s.pista)?.pista || "";
+  // As voltas só se comparam dentro da mesma pista: aqui tem de haver uma escolhida.
+  const pista = pistaFiltro || todas.find((s) => s.pista)?.pista || "";
   let piloto = guardado("rankPiloto", "");
   if (piloto && !pilotos.includes(piloto)) piloto = "";
   const daPista = todas.filter((s) => s.pista === pista && (!piloto || s.piloto === piloto));
@@ -335,12 +338,12 @@ vistas.sessoes = (el) => {
   let dia = guardado("rankDia", "");
   if (dia && !diasRank.includes(dia)) dia = "";
   const filtros = modo !== "voltas" ? "" : `
-      ${pistas.length > 1 ? `<select id="rankPista">${pistas.map((p) => `<option ${p === pista ? "selected" : ""}>${esc(p)}</option>`).join("")}</select>` : ""}
       <select id="rankDia"><option value="">Todos os dias</option>${diasRank.map((d) => `<option value="${esc(d)}" ${d === dia ? "selected" : ""}>${diaSemana(d)} ${dPT(d)}</option>`).join("")}</select>
       ${pilotos.length > 1 ? `<select id="rankPiloto"><option value="">Todos os pilotos</option>${pilotos.map((p) => `<option ${p === piloto ? "selected" : ""}>${esc(p)}</option>`).join("")}</select>` : ""}`;
 
   el.innerHTML = `<div class="head"><h2>Sessões</h2><span class="spacer"></span>
       ${curtas.length ? `<button class="ghost" id="removerCurtas">Remover ${curtas.length} sessões curtas (até 2 voltas)</button>` : ""}
+      ${pistas.length ? `<select id="rankPista" title="Pista">${modo === "voltas" ? "" : '<option value="">Todas as pistas</option>'}${pistas.map((p) => `<option ${p === (modo === "voltas" ? pista : pistaFiltro) ? "selected" : ""}>${esc(p)}</option>`).join("")}</select>` : ""}
       <div class="seg" role="tablist"><button data-modo="dias" class="${modo !== "voltas" ? "on" : ""}">Por dia</button><button data-modo="voltas" class="${modo === "voltas" ? "on" : ""}">Voltas mais rápidas</button></div>
       ${modo === "voltas" ? filtros : `<label class="row" style="margin:0;gap:6px"><input type="checkbox" id="soCron" style="width:auto" ${soCronometradas ? "checked" : ""}> só com voltas cronometradas</label>`}</div>
     <div class="split"><div class="card scroll" id="sessLista">${modo === "voltas"
