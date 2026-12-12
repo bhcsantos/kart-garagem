@@ -100,6 +100,7 @@ function mostrar(tab) {
 }
 
 const vistas = {};
+let ultimoSeparador = null;
 function desenhar() {
   if (!E) return;
   if (!E.karts.find((k) => k.id === kartId)) kartId = E.karts[0]?.id || "";
@@ -109,7 +110,8 @@ function desenhar() {
   if (!vistas[separador]) separador = "painel";
   document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === separador));
   $("#contaBtn").classList.toggle("active", separador === "conta");
-  window.scrollTo(0, 0);
+  if (separador !== ultimoSeparador) window.scrollTo(0, 0); // ao redesenhar o mesmo separador, mantém a posição
+  ultimoSeparador = separador;
   document.querySelectorAll(".tab").forEach((s) => s.classList.toggle("active", s.id === separador));
   const el = $("#" + separador);
   try { vistas[separador](el); } catch (e) { console.error(e); el.innerHTML = `<div class="card empty">Erro: ${esc(e.message)}</div>`; }
@@ -424,14 +426,11 @@ function detalhe(s, voltaSel = null) {
     ${voltas.map((v) => `<tr class="${melhor && v.n === melhor.n ? "best" : ""} ${v.n === voltaSel ? "sel" : ""} ${v.tipo === "removida" ? "removida" : ""}"><td>${v.n}</td><td class="n">${tVolta(v.ms)}</td>
       <td class="n">${melhor && v.tipo === "completa" ? (v.ms === melhor.ms ? "melhor" : "+" + ((v.ms - melhor.ms) / 1000).toFixed(3)) : ""}</td>
       ${comVel ? `<td class="n">${v.vmax != null ? Math.round(v.vmax) : ""}</td><td class="n hide-m">${v.vmin != null ? Math.round(v.vmin) : ""}</td><td class="n hide-m">${v.rpmMax ? v.rpmMax.toLocaleString("pt-PT") : ""}</td>` : ""}
-      <td class="kind">${v.tipo === "removida" ? `<span>removida</span><button class="link" data-repor="${v.n}">repor</button>`
-        : `${v.tipo === "completa" ? "" : `<span>${v.tipo === "saida" ? "entrada" : "saída"}</span>`}<button class="x" data-remover="${v.n}" title="Remover esta volta das contas (melhor, média, rankings)" aria-label="Remover volta ${v.n}">✕</button>`}</td></tr>`).join("")
+      <td class="kind">${v.tipo === "removida" ? "removida" : v.tipo === "saida" ? "entrada" : v.tipo === "entrada" ? "saída" : ""}</td></tr>`).join("")
       || '<tr><td colspan="7" class="muted">Sem voltas registadas (sessão curta ou sem dados).</td></tr>'}
     </tbody></table>
     ${s.temTelemetria ? '<div id="telem" class="telem"><div class="muted">A carregar a telemetria…</div></div>'
       : `<div class="hint" style="margin-top:12px">Sem telemetria guardada. Volta a importar o ficheiro ${esc(s.ficheiro || "")}.xrz para a ver aqui.</div>`}`;
-  el.querySelectorAll("[data-remover]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); removerVoltas([[s, Number(b.dataset.remover)]]); }));
-  el.querySelectorAll("[data-repor]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); reporVolta(s, Number(b.dataset.repor)); }));
   if (s.temTelemetria) mostrarTelemetria(s, voltaSel, melhor);
 }
 
@@ -976,6 +975,7 @@ async function apagarSessoes(lista) {
   await db.emLote(ops);
 }
 
+let abertaDados = null; // sessão aberta na lista de "Limpar dados" para escolher voltas
 vistas.dados = (el) => {
   if (!kartId) return semKart(el);
   const k = E.karts.find((x) => x.id === kartId);
@@ -997,9 +997,13 @@ vistas.dados = (el) => {
     ${removidas.length ? `<div class="card"><h3>Voltas removidas</h3><div class="sug">${removidas.map(({ s, v }, i) => `<div class="sug-item"><div>Volta ${v.n} · ${tVolta(v.ms)} · ${esc(s.pista || "")} · ${quando(s)}</div>
       <button class="ghost" data-repor-i="${i}">Repor</button></div>`).join("")}</div></div>` : ""}
     <div class="card"><h3>Sessões</h3>
-      <p class="muted" style="margin-top:0">Escolhe as sessões a apagar. A telemetria vai junto e a sessão não volta ao reimportar os ficheiros. Para tirar só uma volta, abre a sessão e carrega em "remover" ao lado da volta.</p>
-      <div class="tbl scroll" style="max-height:420px"><table><thead><tr><th style="width:32px"><input type="checkbox" id="selTodas" style="width:auto" aria-label="Escolher todas"></th><th>Dia</th><th class="hide-m">Pista</th><th class="n">Voltas</th><th class="n">Melhor</th></tr></thead><tbody>
-      ${ss.map((s) => `<tr><td><input type="checkbox" data-sel="${s.id}" style="width:auto" aria-label="Escolher sessão"></td><td>${quando(s)}</td><td class="hide-m">${esc(s.pista || "")}</td><td class="n">${s.nVoltas || 0}</td><td class="n">${tVolta(s.melhorMs)}</td></tr>`).join("")}
+      <p class="muted" style="margin-top:0">Escolhe sessões inteiras para apagar (a telemetria vai junto e não voltam ao reimportar), ou carrega em "voltas" para tirar só algumas voltas das contas.</p>
+      <div class="tbl scroll" style="max-height:420px"><table><thead><tr><th style="width:32px"><input type="checkbox" id="selTodas" style="width:auto" aria-label="Escolher todas"></th><th>Dia</th><th class="hide-m">Pista</th><th class="n">Voltas</th><th class="n">Melhor</th><th></th></tr></thead><tbody>
+      ${ss.map((s) => `<tr><td><input type="checkbox" data-sel="${s.id}" style="width:auto" aria-label="Escolher sessão"></td><td>${quando(s)}</td><td class="hide-m">${esc(s.pista || "")}</td><td class="n">${s.nVoltas || 0}</td><td class="n">${tVolta(s.melhorMs)}</td>
+        <td class="n">${(s.voltas || []).length ? `<button class="link" data-abrir="${s.id}">${abertaDados === s.id ? "fechar" : "voltas"}</button>` : ""}</td></tr>
+        ${abertaDados === s.id ? `<tr class="sub-voltas"><td colspan="6"><div class="lista-voltas">${s.voltas.map((v) => `<label class="volta-chk ${v.tipo === "removida" ? "fora" : ""}">
+          <input type="checkbox" data-volta="${v.n}" ${v.tipo === "removida" ? "disabled" : ""}><span class="vc"><small>Volta ${v.n}${(() => { const t = v.tipo === "removida" ? "removida" : v.tipo === "saida" ? "entrada" : v.tipo === "entrada" ? "saída" : s.melhorVolta === v.n ? "melhor" : ""; return t ? " · " + t : ""; })()}</small><strong>${tVolta(v.ms)}</strong></span></label>`).join("")}</div>
+          <div class="row" style="margin-top:8px"><button class="ghost" id="removerVoltasSel" disabled>Remover voltas escolhidas</button></div></td></tr>` : ""}`).join("")}
       </tbody></table></div>
       <div class="row" style="margin-top:10px"><button class="primary danger-bg" id="apagarSel" disabled>Apagar selecionadas</button></div>
     </div>
@@ -1036,6 +1040,13 @@ vistas.dados = (el) => {
     if (!confirm(`Apagar ${lista.length} ${lista.length === 1 ? "sessão" : "sessões"} e a telemetria? Não dá para desfazer (mas podes voltar a importar se aceitares os ficheiros outra vez).`)) return;
     await apagarSessoes(lista);
   };
+  el.querySelectorAll("[data-abrir]").forEach((b) => (b.onclick = () => { abertaDados = abertaDados === b.dataset.abrir ? null : b.dataset.abrir; desenhar(); }));
+  const sAberta = ss.find((s) => s.id === abertaDados), btnV = $("#removerVoltasSel");
+  if (sAberta && btnV) {
+    const chks = [...el.querySelectorAll("[data-volta]")];
+    chks.forEach((c) => (c.onchange = () => { const n = chks.filter((x) => x.checked).length; btnV.disabled = !n; btnV.textContent = n ? `Remover ${n} ${n === 1 ? "volta" : "voltas"}` : "Remover voltas escolhidas"; }));
+    btnV.onclick = () => removerVoltas(chks.filter((c) => c.checked).map((c) => [sAberta, Number(c.dataset.volta)]));
+  }
   if ($("#limparIgnorados")) $("#limparIgnorados").onclick = () => db.gravar("karts", k.id, { ficheirosApagados: [] });
 };
 
