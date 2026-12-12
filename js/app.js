@@ -274,10 +274,12 @@ function tabelaSessoes(lista) {
 /** Abre/fecha um dia ao tocar no cabeçalho, sem redesenhar a página. */
 function ligarDias(el) {
   el.querySelectorAll("tr.dia").forEach((r) => (r.onclick = () => {
+    // Só um dia aberto de cada vez: abrir um fecha o que estava aberto.
     const d = r.dataset.dia, abrir = !diasAbertos.has(d);
-    abrir ? diasAbertos.add(d) : diasAbertos.delete(d);
-    r.classList.toggle("aberto", abrir);
-    el.querySelectorAll("tr[data-de]").forEach((x) => { if (x.dataset.de === d) x.hidden = !abrir; });
+    diasAbertos.clear();
+    if (abrir) diasAbertos.add(d);
+    el.querySelectorAll("tr.dia").forEach((x) => x.classList.toggle("aberto", diasAbertos.has(x.dataset.dia)));
+    el.querySelectorAll("tr[data-de]").forEach((x) => { x.hidden = !diasAbertos.has(x.dataset.de); });
   }));
 }
 
@@ -290,7 +292,7 @@ vistas.sessoes = (el) => {
   const lista = soCronometradas ? todas.filter((s) => s.melhorMs) : todas;
   if (!sessaoSel || !lista.find((s) => s.id === sessaoSel)) sessaoSel = lista[0]?.id || null;
   const diaSel = lista.find((s) => s.id === sessaoSel)?.data;
-  if (diaSel) diasAbertos.add(diaSel);
+  if (diaSel && !diasAbertos.has(diaSel)) { diasAbertos.clear(); diasAbertos.add(diaSel); }
   el.innerHTML = `<div class="head"><h2>Sessões</h2><span class="spacer"></span>
       ${curtas.length ? `<button class="ghost" id="removerCurtas">Remover ${curtas.length} sessões curtas (até 2 voltas)</button>` : ""}
       <label class="row" style="margin:0;gap:6px"><input type="checkbox" id="soCron" style="width:auto" ${soCronometradas ? "checked" : ""}> só com voltas cronometradas</label></div>
