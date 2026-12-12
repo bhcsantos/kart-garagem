@@ -210,11 +210,20 @@ dialog h2 { margin-bottom: 4px; }
 /* ---------- telemetria ---------- */
 :root { --comp: #d946ef; }
 @media (prefers-color-scheme: dark) { :root { --comp: #f0abfc; } }
-.telem-esc { margin-bottom: 8px; }
+.telem-esc { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-bottom: 10px; }
+.esc-linha label { display: block; margin: 0 0 4px; }
+.esc-linha > select { max-width: 340px; }
+.comp-chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; max-width: 640px; }
+.comp-chips .chip { width: 100%; display: inline-flex; flex-direction: column; justify-content: center; align-items: flex-start; min-height: 44px;
+  padding: 6px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); font-size: 14px; line-height: 1.25; text-align: left; }
+.comp-chips .chip small { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.comp-chips .chip.on { border-color: var(--comp); background: color-mix(in srgb, var(--comp) 14%, var(--panel)); }
+.comp-chips button.chip:first-child.on { border-color: var(--accent); background: var(--accent-soft); }
+.comp-chips select.chip { grid-column: 1 / -1; display: block; }
+.telem-leitura { font-size: 13px; min-height: 20px; margin: -2px 0 8px; font-variant-numeric: tabular-nums; }
 .telem-leg { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; margin: 4px 0 8px; }
 .telem-leg .l-a, .telem-leg .l-b { display: inline-block; width: 18px; height: 3px; border-radius: 2px; background: var(--accent); margin-left: 4px; }
 .telem-leg .l-b { background: var(--comp); margin-left: 12px; }
-.telem-leg #telLeitura { font-variant-numeric: tabular-nums; }
 .telem-grid { display: grid; grid-template-columns: minmax(200px, 300px) 1fr; gap: 12px; align-items: start; }
 .telem-graf { touch-action: pan-y; cursor: crosshair; min-width: 0; }
 .telem-graf svg.tg { display: block; margin-bottom: 4px; }

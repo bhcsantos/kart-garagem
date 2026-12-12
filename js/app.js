@@ -460,7 +460,7 @@ async function mostrarTelemetria(s, voltaSel, melhor) {
   const melhorDe = (l) => l.reduce((a, x) => (!a || x.melhorMs < a.melhorMs ? x : a), null);
   const externas = [];
   const sempre = melhorDe(comTel), doDia = melhorDe(comTel.filter((x) => x.data === s.data));
-  if (sempre && sempre.id !== s.id) externas.push({ chave: `${sempre.id}|${sempre.melhorVolta}`, sess: sempre, rotulo: `Melhor de sempre em ${sempre.pista}` });
+  if (sempre && sempre.id !== s.id) externas.push({ chave: `${sempre.id}|${sempre.melhorVolta}`, sess: sempre, rotulo: "Melhor de sempre" });
   if (doDia && doDia.id !== s.id && doDia !== sempre) externas.push({ chave: `${doDia.id}|${doDia.melhorVolta}`, sess: doDia, rotulo: "Melhor do dia" });
   const quando = (x) => `${diaSemana(x.data)} ${dPT(x.data).slice(0, 5)} ${(x.hora || "").slice(0, 5)}`;
   if (telemEscolha.sid !== s.id || voltaSel != null) {
@@ -477,7 +477,7 @@ async function mostrarTelemetria(s, voltaSel, melhor) {
     try { TB = await obterTelemetria(ext.sess.id); } catch (e) { console.error(e); }
     if (caixa !== $("#telem")) return;
     const v = TB?.voltas.find((x) => x.n === ext.sess.melhorVolta);
-    if (v) { B = cortarVolta(TB, v, T); nomeB = `${ext.rotulo}: ${tVolta(v.ms)} (${quando(ext.sess)}, volta ${v.n})`; }
+    if (v) { B = cortarVolta(TB, v, T); nomeB = `${ext.rotulo} · ${tVolta(v.ms)}`; }
   } else {
     const vb = voltas.find((v) => String(v.n) === telemEscolha.comp && v !== va);
     if (vb) { B = cortarVolta(T, vb); nomeB = `Volta ${vb.n}`; }
@@ -485,13 +485,18 @@ async function mostrarTelemetria(s, voltaSel, melhor) {
   // Gráficos desenhados à largura real (texto legível no telemóvel).
   caixa.innerHTML = `
     <h3 style="margin-top:18px">Telemetria</h3>
-    <div class="f2 telem-esc">
-      <div><label>Volta</label><select id="telVolta">${voltas.map((v) => `<option value="${v.n}" ${v === va ? "selected" : ""}>${nome(v)}</option>`).join("")}</select></div>
-      <div><label>Comparar com</label><select id="telComp"><option value="">Nenhuma</option>
-        ${externas.length ? `<optgroup label="Outras sessões">${externas.map((e) => `<option value="${e.chave}" ${e.chave === telemEscolha.comp ? "selected" : ""}>${e.rotulo} · ${tVolta(e.sess.melhorMs)} · ${quando(e.sess)}</option>`).join("")}</optgroup>` : ""}
-        <optgroup label="Desta sessão">${voltas.filter((v) => v !== va).map((v) => `<option value="${v.n}" ${String(v.n) === telemEscolha.comp ? "selected" : ""}>${nome(v)}</option>`).join("")}</optgroup></select></div>
+    <div class="telem-esc">
+      <div class="esc-linha"><label for="telVolta">Volta</label><select id="telVolta">${voltas.map((v) => `<option value="${v.n}" ${v === va ? "selected" : ""}>${nome(v)}</option>`).join("")}</select></div>
+      <div class="esc-linha"><label>Comparar com</label>
+        <div class="comp-chips">
+          <button type="button" class="chip ${!telemEscolha.comp ? "on" : ""}" data-comp="">Nenhuma</button>
+          ${externas.map((e) => `<button type="button" class="chip ${e.chave === telemEscolha.comp ? "on" : ""}" data-comp="${esc(e.chave)}">${e.rotulo}<small>${tVolta(e.sess.melhorMs)} · ${quando(e.sess)}</small></button>`).join("")}
+          <select id="telComp" class="chip ${B && !ext ? "on" : ""}" aria-label="Outra volta desta sessão"><option value="">Outra volta desta sessão…</option>
+            ${voltas.filter((v) => v !== va).map((v) => `<option value="${v.n}" ${String(v.n) === telemEscolha.comp ? "selected" : ""}>${nome(v)}</option>`).join("")}</select>
+        </div></div>
     </div>
-    <div class="telem-leg"><span class="l-a"></span>Volta ${va.n}${B ? `<span class="l-b"></span>${esc(nomeB)}` : ""}<span class="spacer"></span><span id="telLeitura" class="muted">Passa o dedo ou o rato pelos gráficos.</span></div>
+    <div class="telem-leg"><span class="l-a"></span>Volta ${va.n} · ${tVolta(va.ms)}${B ? `<span class="l-b"></span>${esc(nomeB)}` : ""}</div>
+    <div id="telLeitura" class="telem-leitura muted">Passa o dedo ou o rato pelos gráficos.</div>
     <div class="telem-grid">
       <div class="telem-mapa">${mapaVolta(A, B)}</div>
       <div class="telem-graf" id="telGraf"></div>
@@ -504,6 +509,7 @@ async function mostrarTelemetria(s, voltaSel, melhor) {
     + (B ? grafDelta(A, B) : "");
   $("#telVolta").onchange = (e) => { telemEscolha.volta = Number(e.target.value); if (telemEscolha.comp === String(telemEscolha.volta)) telemEscolha.comp = null; mostrarTelemetria(s, null, melhor); };
   $("#telComp").onchange = (e) => { telemEscolha.comp = e.target.value || null; mostrarTelemetria(s, null, melhor); };
+  caixa.querySelectorAll(".comp-chips button[data-comp]").forEach((b) => (b.onclick = () => { telemEscolha.comp = b.dataset.comp || null; mostrarTelemetria(s, null, melhor); }));
   ligarCursor(caixa, A, B);
 }
 
