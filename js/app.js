@@ -502,17 +502,19 @@ async function mostrarTelemetria(s, voltaSel, melhor) {
   const va = voltas.find((v) => v.n === telemEscolha.volta) || voltas[0];
   if (!va) { caixa.innerHTML = '<div class="muted">A telemetria não tem voltas.</div>'; return; }
   const A = cortarVolta(T, va);
-  let B = null, nomeB = "", tempoB = null;
+  let B = null, nomeB = "", tempoB = null, arB = null;
+  // Com duas voltas, a temperatura do ar de cada uma ajuda a explicar diferenças.
+  const ar = (t) => (B && t != null ? ` · ≈ ${Math.round(t)} °C` : "");
   const ext = externas.find((e) => e.chave === telemEscolha.comp);
   if (ext) {
     let TB = null;
     try { TB = await obterTelemetria(ext.sess.id); } catch (e) { console.error(e); }
     if (caixa !== $("#telem")) return;
     const v = TB?.voltas.find((x) => x.n === ext.sess.melhorVolta);
-    if (v) { B = cortarVolta(TB, v, T); nomeB = ext.rotulo; tempoB = v.ms; }
+    if (v) { B = cortarVolta(TB, v, T); nomeB = ext.rotulo; tempoB = v.ms; arB = ext.sess.tempAparelho; }
   } else {
     const vb = voltas.find((v) => String(v.n) === telemEscolha.comp && v !== va);
-    if (vb) { B = cortarVolta(T, vb); nomeB = `Volta ${vb.n}`; tempoB = vb.ms; }
+    if (vb) { B = cortarVolta(T, vb); nomeB = `Volta ${vb.n}`; tempoB = vb.ms; arB = s.tempAparelho; }
   }
   // Gráficos desenhados à largura real (texto legível no telemóvel).
   caixa.innerHTML = `
@@ -532,8 +534,8 @@ async function mostrarTelemetria(s, voltaSel, melhor) {
         <table class="leit" id="telLeitura">
           <thead><tr><th data-k="d">—</th><th>km/h</th><th>rpm</th><th>g lat.</th><th>°/s</th></tr></thead>
           <tbody>
-            <tr class="la"><td><span class="sw"></span><b>Volta ${va.n}</b><small>${tVolta(va.ms)}</small></td><td data-k="vel">—</td><td data-k="rpm">—</td><td data-k="ay">—</td><td data-k="gz">—</td></tr>
-            ${B ? `<tr class="lb"><td><span class="sw"></span><b>${esc(nomeB)}</b><small>${tVolta(tempoB)}</small></td><td data-k="vel">—</td><td data-k="rpm">—</td><td data-k="ay">—</td><td data-k="gz">—</td></tr>` : ""}
+            <tr class="la"><td><span class="sw"></span><b>Volta ${va.n}</b><small>${tVolta(va.ms)}${ar(s.tempAparelho)}</small></td><td data-k="vel">—</td><td data-k="rpm">—</td><td data-k="ay">—</td><td data-k="gz">—</td></tr>
+            ${B ? `<tr class="lb"><td><span class="sw"></span><b>${esc(nomeB)}</b><small>${tVolta(tempoB)}${ar(arB)}</small></td><td data-k="vel">—</td><td data-k="rpm">—</td><td data-k="ay">—</td><td data-k="gz">—</td></tr>` : ""}
           </tbody>
         </table>
         <div class="leit-dif" id="telDif">${B ? "Toca nos gráficos para comparar as duas voltas nesse ponto." : "Toca nos gráficos para ver os valores nesse ponto."}</div>
