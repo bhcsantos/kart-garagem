@@ -232,3 +232,6 @@ dialog h2 { margin-bottom: 4px; }
 .telem-escala { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); margin-top: 4px; }
 .telem-escala .barra-vel { flex: 1; height: 6px; border-radius: 3px; background: linear-gradient(90deg, hsl(0,75%,48%), hsl(65,75%,48%), hsl(130,75%,48%)); }
 @media (max-width: 1100px) { .telem-grid { grid-template-columns: 1fr; } .telem-mapa { max-width: 300px; margin: 0 auto; width: 100%; } }
+.gg { margin-top: 14px; max-width: 240px; }
+.tg-tit-html { font-size: 11px; font-weight: 600; margin-bottom: 2px; }
+@media (max-width: 1100px) { .gg { margin: 14px auto 0; } }

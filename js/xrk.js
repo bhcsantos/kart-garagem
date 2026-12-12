@@ -245,7 +245,8 @@ function ecefParaGeo(x, y, z) {
   const a = 6378137, e2 = 6.69437999014e-3, b = a * Math.sqrt(1 - e2), ep2 = (a * a - b * b) / (b * b);
   const p = Math.hypot(x, y), th = Math.atan2(z * a, p * b);
   const lat = Math.atan2(z + ep2 * b * Math.sin(th) ** 3, p - e2 * a * Math.cos(th) ** 3);
-  return [lat * 180 / Math.PI, Math.atan2(y, x) * 180 / Math.PI];
+  const N = a / Math.sqrt(1 - e2 * Math.sin(lat) ** 2);
+  return [lat * 180 / Math.PI, Math.atan2(y, x) * 180 / Math.PI, p / Math.cos(lat) - N]; // altitude (elipsoide)
 }
 
 const b64 = (ta) => {
@@ -277,15 +278,22 @@ export function lerTelemetria(buf) {
   if (gps.length < 20) return null;
   gps.sort((a, b) => a[0] - b[0]);
   const chs = canais(buf);
-  const am = amostras(buf, chs, ["RPM", "AccX", "AccY"]);
-  const rpmEm = amostrador(am.RPM), axEm = amostrador(am.AccX), ayEm = amostrador(am.AccY);
+  const am = amostras(buf, chs, ["RPM", "AccX", "AccY", "GyrZ", "T1", "T2", "LogT", "VBIn"]);
+  const rpmEm = amostrador(am.RPM), axEm = amostrador(am.AccX), ayEm = amostrador(am.AccY), gzEm = amostrador(am.GyrZ);
+  // Temperaturas externas: só se o sensor estiver ligado (sem sensor vêm como -infinito).
+  const comTemp = (l) => l.some(([, v]) => isFinite(v) && v > -40 && v < 1000);
+  const temps = ["T1", "T2"].filter((k) => comTemp(am[k]));
+  const tEm = Object.fromEntries(temps.map((k) => [k, amostrador(am[k].filter(([, v]) => isFinite(v)))]));
+  const media = (l) => { const v = l.map((x) => x[1]).filter(isFinite); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
   const geo = gps.map((g) => ecefParaGeo(g[1] / 100, g[2] / 100, g[3] / 100));
   const lat0 = geo.reduce((s, g) => s + g[0], 0) / geo.length, lon0 = geo.reduce((s, g) => s + g[1], 0) / geo.length;
   const kx = 111320 * Math.cos(lat0 * Math.PI / 180), ky = 110574;
   // Grelha regular a 10 Hz entre a primeira e a última posição GPS.
   const t0 = gps[0][0], n = Math.floor((gps[gps.length - 1][0] - t0) / (1000 / HZ_TELEM)) + 1;
   const vel = new Uint16Array(n), rpm = new Uint16Array(n), x = new Int16Array(n), y = new Int16Array(n);
-  const ax = new Int8Array(n), ay = new Int8Array(n);
+  const ax = new Int8Array(n), ay = new Int8Array(n), gz = new Int16Array(n), alt = new Int16Array(n);
+  const tc = Object.fromEntries(temps.map((k) => [k, new Int16Array(n)]));
+  const altRef = Math.round(geo.reduce((s, g) => s + g[2], 0) / geo.length);
   let g = 0;
   const lim = (v, a, b) => Math.max(a, Math.min(b, Math.round(v)));
   for (let i = 0; i < n; i++) {
@@ -302,10 +310,32 @@ export function lerTelemetria(buf) {
     const vx = axEm(t), vy = ayEm(t);
     ax[i] = isFinite(vx) ? lim(vx * 50, -127, 127) : 0;                          // g × 50
     ay[i] = isFinite(vy) ? lim(vy * 50, -127, 127) : 0;
+    const w = gzEm(t); gz[i] = isFinite(w) ? lim(w * 10, -32767, 32767) : 0;           // °/s × 10
+    alt[i] = lim(((ga[2] + (gb[2] - ga[2]) * f) - altRef) * 10, -32767, 32767);    // decímetros
+    for (const k of temps) { const v = tEm[k](t, 1000); tc[k][i] = isFinite(v) ? lim(v * 10, -32767, 32767) : -32768; } // °C × 10
   }
+  // Resumo por volta (vai para o documento da sessão).
+  const porVolta = {};
+  for (const [nv, ms, fim] of voltas.values()) {
+    const i0 = Math.max(0, Math.round((fim - ms - t0) / (1000 / HZ_TELEM))), i1 = Math.min(n - 1, Math.round((fim - t0) / (1000 / HZ_TELEM)));
+    if (i1 - i0 < 10) continue;
+    let vmax = 0, vmin = Infinity, rmax = 0;
+    for (let i = i0; i <= i1; i++) { vmax = Math.max(vmax, vel[i]); vmin = Math.min(vmin, vel[i]); rmax = Math.max(rmax, rpm[i]); }
+    porVolta[nv] = { vmax: vmax / 10, vmin: vmin / 10, rpmMax: rmax };
+  }
+  const tMed = media(am.LogT), vBat = am.VBIn.map((x) => x[1]).filter(isFinite);
   return {
-    v: 1, hz: HZ_TELEM, t0, n, lat0, lon0,
+    v: 2, hz: HZ_TELEM, t0, n, lat0, lon0,
     voltas: [...voltas.values()].sort((a, b) => a[0] - b[0]).map(([n, ms, fim]) => ({ n, ms, fim })),
     vel: b64(vel), rpm: b64(rpm), x: b64(x), y: b64(y), ax: b64(ax), ay: b64(ay),
+    gz: b64(gz), alt: b64(alt), altRef,
+    ...Object.fromEntries(temps.map((k) => [k.toLowerCase(), b64(tc[k])])),
+    resumo: {
+      porVolta,
+      tempAparelho: tMed != null && tMed > -40 && tMed < 90 ? Math.round(tMed * 10) / 10 : null,
+      bateriaV: vBat.length ? Math.round(Math.min(...vBat) / 10) / 100 : null,
+      sensoresTemp: temps,
+    },
   };
 }
+

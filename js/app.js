@@ -370,6 +370,7 @@ vistas.sessoes = (el) => {
 };
 
 const MAX_RANKING = 100;
+const TELEM_VER = 2; // sobe quando a telemetria guardada ganha canais novos (reimportar acrescenta-os)
 function tabelaVoltas(sessoes, umDia = false) {
   const voltas = sessoes.flatMap((s) => (s.voltas || [])
     .filter((v) => v.tipo === "completa" && v.ms > 30000)
@@ -391,17 +392,20 @@ function detalhe(s, voltaSel = null) {
   if (!s) { el.innerHTML = '<div class="empty">Escolhe uma sessão.</div>'; return; }
   const voltas = s.voltas || [];
   const melhor = voltas.filter((v) => v.tipo === "completa").reduce((a, v) => (!a || v.ms < a.ms ? v : a), null);
+  const comVel = voltas.some((v) => v.vmax != null);
   el.innerHTML = `
     <h2>${esc(s.pista)} · ${dPT(s.data)} ${esc(s.hora?.slice(0, 5))}</h2>
     ${s.pistaAuto ? `<div class="muted" style="font-size:13px">O registador gravou ${esc(s.pistaRegistador || "sem pista")}; juntada a ${esc(s.pista)} ${s.pistaAuto === "gps" ? "pela localização" : "por ser a única pista com nome"}.</div>` : ""}
     <div class="muted" style="margin:4px 0 12px">${esc(s.piloto)} · ${s.nVoltas} voltas · duração ${s.duracaoMs ? hm(s.duracaoMs / 1000) : "—"}
       ${s.velMax ? " · vel. máx " + s.velMax + " km/h" : ""} · ${esc(s.ficheiro || s.id)}</div>
+    ${s.tempAparelho != null || s.bateriaV != null ? `<div class="muted" style="margin:-8px 0 12px;font-size:13px">Aparelho: ${s.tempAparelho != null ? s.tempAparelho.toLocaleString("pt-PT") + " °C" : ""}${s.tempAparelho != null && s.bateriaV != null ? " · " : ""}${s.bateriaV != null ? "bateria interna " + s.bateriaV.toLocaleString("pt-PT", { minimumFractionDigits: 2 }) + " V" : ""}</div>` : ""}
     ${grafico(voltas, melhor)}
-    <table style="margin-top:12px"><thead><tr><th>Volta</th><th class="n">Tempo</th><th class="n">Dif. melhor</th><th></th></tr></thead><tbody>
+    <table style="margin-top:12px"><thead><tr><th>Volta</th><th class="n">Tempo</th><th class="n">Dif. melhor</th>${comVel ? '<th class="n">Vel. máx</th><th class="n hide-m">Vel. mín</th><th class="n hide-m">Rot. máx</th>' : ""}<th></th></tr></thead><tbody>
     ${voltas.map((v) => `<tr class="${melhor && v.n === melhor.n ? "best" : ""} ${v.n === voltaSel ? "sel" : ""}"><td>${v.n}</td><td class="n">${tVolta(v.ms)}</td>
       <td class="n">${melhor && v.tipo === "completa" ? (v.ms === melhor.ms ? "melhor" : "+" + ((v.ms - melhor.ms) / 1000).toFixed(3)) : ""}</td>
+      ${comVel ? `<td class="n">${v.vmax != null ? Math.round(v.vmax) + " km/h" : ""}</td><td class="n hide-m">${v.vmin != null ? Math.round(v.vmin) + " km/h" : ""}</td><td class="n hide-m">${v.rpmMax ? v.rpmMax.toLocaleString("pt-PT") : ""}</td>` : ""}
       <td class="kind">${v.tipo === "completa" ? "" : v.tipo === "saida" ? "volta de entrada" : "volta de saída"}</td></tr>`).join("")
-      || '<tr><td colspan="4" class="muted">Sem voltas registadas (sessão curta ou sem dados).</td></tr>'}
+      || '<tr><td colspan="7" class="muted">Sem voltas registadas (sessão curta ou sem dados).</td></tr>'}
     </tbody></table>
     ${s.temTelemetria ? '<div id="telem" class="telem"><div class="muted">A carregar a telemetria…</div></div>'
       : `<div class="hint" style="margin-top:12px">Sem telemetria guardada. Volta a importar o ficheiro ${esc(s.ficheiro || "")}.xrz para a ver aqui.</div>`}`;
@@ -413,12 +417,16 @@ const cacheTelem = new Map();
 let telemEscolha = { sid: null, volta: null, comp: null };
 
 async function obterTelemetria(id) {
-  if (cacheTelem.has(id)) return cacheTelem.get(id);
+  // A chave inclui a versão: depois de reimportar não se reaproveita a telemetria antiga em memória.
+  const ver = (E.sessoes || []).find((x) => x.id === id)?.telemVer || 1, chave = `${id}:${ver}`;
+  if (cacheTelem.has(chave)) return cacheTelem.get(chave);
   const d = await db.ler("telemetria", id);
   if (!d) return null;
   const T = { ...d, vel: deB64(d.vel, Uint16Array), rpm: deB64(d.rpm, Uint16Array), x: deB64(d.x, Int16Array), y: deB64(d.y, Int16Array),
-    ax: deB64(d.ax, Int8Array), ay: deB64(d.ay, Int8Array) };
-  cacheTelem.set(id, T);
+    ax: deB64(d.ax, Int8Array), ay: deB64(d.ay, Int8Array),
+    gz: d.gz ? deB64(d.gz, Int16Array) : null, alt: d.alt ? deB64(d.alt, Int16Array) : null,
+    t1: d.t1 ? deB64(d.t1, Int16Array) : null, t2: d.t2 ? deB64(d.t2, Int16Array) : null };
+  if ((d.v || 1) >= ver) cacheTelem.set(chave, T);
   return T;
 }
 
@@ -432,7 +440,9 @@ function cortarVolta(T, v, ref = T) {
   let d = 0;
   for (let i = i0; i <= i1; i++) {
     if (P.length) d += ((T.vel[i] + T.vel[i - 1]) / 2 / 36) * (passo / 1000);
-    P.push({ d, t: (i - i0) * passo / 1000, vel: T.vel[i] / 10, rpm: T.rpm[i], x: T.x[i] / 10 + dx, y: T.y[i] / 10 + dy, ax: T.ax[i] / 50, ay: T.ay[i] / 50 });
+    P.push({ d, t: (i - i0) * passo / 1000, vel: T.vel[i] / 10, rpm: T.rpm[i], x: T.x[i] / 10 + dx, y: T.y[i] / 10 + dy, ax: T.ax[i] / 50, ay: T.ay[i] / 50,
+      gz: T.gz ? T.gz[i] / 10 : NaN, alt: T.alt ? T.alt[i] / 10 + (T.altRef || 0) : NaN,
+      t1: T.t1 && T.t1[i] !== -32768 ? T.t1[i] / 10 : NaN, t2: T.t2 && T.t2[i] !== -32768 ? T.t2[i] / 10 : NaN });
   }
   return P;
 }
@@ -498,7 +508,7 @@ async function mostrarTelemetria(s, voltaSel, melhor) {
     <div class="telem-leg"><span class="l-a"></span>Volta ${va.n} · ${tVolta(va.ms)}${B ? `<span class="l-b"></span>${esc(nomeB)}` : ""}</div>
     <div id="telLeitura" class="telem-leitura muted">Passa o dedo ou o rato pelos gráficos.</div>
     <div class="telem-grid">
-      <div class="telem-mapa">${mapaVolta(A, B)}</div>
+      <div class="telem-mapa">${mapaVolta(A, B)}${diagramaGG(A, B)}</div>
       <div class="telem-graf" id="telGraf"></div>
     </div>
     <div class="hint">Gráficos ao longo da distância da volta. Velocidade e traçado pelo GPS (10 vezes por segundo); as forças G vêm do acelerómetro do aparelho.${B ? " A diferença de tempo fica acima de zero quando a volta escolhida vai mais lenta do que a de comparação." : ""}</div>`;
@@ -506,6 +516,9 @@ async function mostrarTelemetria(s, voltaSel, melhor) {
   TG.W = Math.max(280, Math.round(graf.clientWidth || 640));
   graf.innerHTML = grafTelem("Velocidade", "km/h", A, B, (p) => p.vel) + grafTelem("Rotações", "rpm", A, B, (p) => p.rpm)
     + grafTelem("Força G lateral", "g", A, B, (p) => p.ay, true) + grafTelem("Travagem / aceleração", "g", A, B, (p) => p.ax, true)
+    + (T.gz ? grafTelem("Rotação do kart em curva", "°/s", A, B, (p) => p.gz, true) : "")
+    + (T.t1 ? grafTelem("Temperatura 1", "°C", A, B, (p) => p.t1) : "") + (T.t2 ? grafTelem("Temperatura 2", "°C", A, B, (p) => p.t2) : "")
+    + (T.alt ? grafTelem("Altitude (GPS, aproximada)", "m", A, B, (p) => p.alt) : "")
     + (B ? grafDelta(A, B) : "");
   $("#telVolta").onchange = (e) => { telemEscolha.volta = Number(e.target.value); if (telemEscolha.comp === String(telemEscolha.volta)) telemEscolha.comp = null; mostrarTelemetria(s, null, melhor); };
   $("#telComp").onchange = (e) => { telemEscolha.comp = e.target.value || null; mostrarTelemetria(s, null, melhor); };
@@ -531,7 +544,7 @@ function grafTelem(titulo, unid, A, B, f, simetrico = false) {
   if (hi - lo < 1e-6) hi = lo + 1;
   const { W, H, l, r, t, b } = TG;
   const x = (d) => l + (d / D) * (W - l - r), y = (v) => t + (1 - (v - lo) / (hi - lo)) * (H - t - b);
-  const fmt = (v) => (unid === "g" ? v.toLocaleString("pt-PT", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : Math.round(v).toLocaleString("pt-PT"));
+  const fmt = (v) => (unid === "g" || unid === "m" && hi - lo < 10 ? v.toLocaleString("pt-PT", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : Math.round(v).toLocaleString("pt-PT"));
   const marcas = simetrico ? [lo, 0, hi] : [lo, (lo + hi) / 2, hi];
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" class="tg" data-lo="${lo}" data-hi="${hi}" role="img" aria-label="${titulo}">
     <text x="${l}" y="12" class="tg-tit">${titulo} (${unid})</text>
@@ -591,6 +604,22 @@ function mapaVolta(A, B) {
   <div class="telem-escala"><span>${Math.round(vmin)} km/h</span><span class="barra-vel"></span><span>${Math.round(vmax)} km/h</span></div>`;
 }
 
+/** Diagrama G-G: força lateral × travagem/aceleração; mostra quanto do limite de aderência se usa. */
+function diagramaGG(A, B) {
+  const S = 220, c = S / 2, m = Math.max(1.5, ...A.map((p) => Math.hypot(p.ax, p.ay)).filter(isFinite)) * 1.05, k = (c - 14) / m;
+  const pt = (p) => `${(c + p.ay * k).toFixed(1)},${(c - p.ax * k).toFixed(1)}`;
+  const nuvem = (P, cor, r, op) => P.filter((_, i) => i % 2 === 0).map((p) => `<circle cx="${pt(p).split(",")[0]}" cy="${pt(p).split(",")[1]}" r="${r}" fill="${cor}" opacity="${op}"/>`).join("");
+  const aneis = [0.5, 1, 1.5, 2].filter((g) => g <= m);
+  return `<div class="gg"><div class="tg-tit-html">Diagrama G-G</div>
+    <svg viewBox="0 0 ${S} ${S}" width="100%" class="tg" role="img" aria-label="Diagrama G-G">
+      ${aneis.map((g) => `<circle cx="${c}" cy="${c}" r="${g * k}" fill="none" stroke="var(--line)"/><text x="${c + g * k * 0.71 + 2}" y="${c - g * k * 0.71 - 2}">${g.toLocaleString("pt-PT")} g</text>`).join("")}
+      <line x1="${c}" x2="${c}" y1="8" y2="${S - 8}" stroke="var(--line)"/><line y1="${c}" y2="${c}" x1="8" x2="${S - 8}" stroke="var(--line)"/>
+      ${B ? nuvem(B, "var(--comp)", 1.6, 0.45) : ""}${nuvem(A, "var(--accent)", 1.8, 0.7)}
+      <circle class="cur-gg" r="4.5" cx="-20" cy="-20" fill="var(--ink)" stroke="var(--panel)" stroke-width="1.5"/>
+      <text x="${c}" y="12" text-anchor="middle">aceleração</text><text x="${c}" y="${S - 3}" text-anchor="middle">travagem</text>
+    </svg></div>`;
+}
+
 function ligarCursor(caixa, A, B) {
   const graf = caixa.querySelector("#telGraf"), leitura = caixa.querySelector("#telLeitura");
   const { X, Y } = window.__mapa;
@@ -604,8 +633,11 @@ function ligarCursor(caixa, A, B) {
     graf.querySelectorAll(".cur").forEach((c) => { c.setAttribute("x1", xv); c.setAttribute("x2", xv); });
     const p = A[naDist(A, d)];
     curA.setAttribute("cx", X(p)); curA.setAttribute("cy", Y(p));
+    const gg = caixa.querySelector(".cur-gg"), sv = gg?.ownerSVGElement;
+    if (gg) { const S = 220, c = S / 2, m = Math.max(1.5, ...A.map((q) => Math.hypot(q.ax, q.ay)).filter(isFinite)) * 1.05, k = (c - 14) / m;
+      gg.setAttribute("cx", c + p.ay * k); gg.setAttribute("cy", c - p.ax * k); }
     const dec = (v, n) => v.toLocaleString("pt-PT", { minimumFractionDigits: n, maximumFractionDigits: n });
-    let txt = `${Math.round(p.d)} m · ${p.vel.toFixed(0)} km/h · ${p.rpm.toLocaleString("pt-PT")} rpm · ${dec(Math.abs(p.ay), 1)} g lateral`;
+    let txt = `${Math.round(p.d)} m · ${p.vel.toFixed(0)} km/h · ${p.rpm.toLocaleString("pt-PT")} rpm · ${dec(Math.abs(p.ay), 1)} g lateral${isFinite(p.gz) ? ` · ${Math.round(Math.abs(p.gz))} °/s` : ""}`;
     if (B) {
       const q = B[naDist(B, d * escala)];
       curB.setAttribute("cx", X(q)); curB.setAttribute("cy", Y(q));
@@ -877,9 +909,16 @@ async function importar(ficheiros, input) {
       const id = `${kartId}_${s.id}`;
       const ant = existentes.get(id);
       const tel = r.telemetria?.[s.id];
-      if (ant && (ant.temDados || !s.temDados) && (ant.latPista != null || s.latPista == null) && (ant.temTelemetria || !tel)) continue;
-      if (tel) telem.push([id, tel]);
-      ops.push(["gravar", "sessoes", id, { ...s, id: undefined, ficheiro: s.id, kartId, importadoEm: agora(), temTelemetria: !!tel || ant?.temTelemetria || undefined }]);
+      if (ant && (ant.temDados || !s.temDados) && (ant.latPista != null || s.latPista == null) && ((ant.telemVer || 0) >= TELEM_VER || !tel)) continue;
+      const extra = {};
+      if (tel) {
+        const { resumo, ...doc } = tel;
+        telem.push([id, doc]);
+        Object.assign(extra, { temTelemetria: true, telemVer: TELEM_VER, tempAparelho: resumo.tempAparelho ?? undefined, bateriaV: resumo.bateriaV ?? undefined,
+          sensoresTemp: resumo.sensoresTemp.length ? resumo.sensoresTemp : undefined,
+          voltas: (s.voltas || []).map((v) => ({ ...v, ...(resumo.porVolta[v.n] || {}) })) });
+      } else if (ant?.temTelemetria) extra.temTelemetria = true;
+      ops.push(["gravar", "sessoes", id, { ...s, id: undefined, ficheiro: s.id, kartId, importadoEm: agora(), ...extra }]);
     }
     const nNovas = ops.length - 2 * curtas.length;
     // A telemetria (~100 KB por sessão) vai uma a uma, antes da sessão que a anuncia.
