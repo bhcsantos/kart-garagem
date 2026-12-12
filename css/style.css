@@ -84,6 +84,8 @@ td.n, th.n { text-align: right; }
 tr.click { cursor: pointer; } tr.click:hover td { background: var(--chip); }
 tr.sel td { background: var(--accent-soft); }
 .tbl { overflow-x: auto; margin: 0 -4px; }
+tr.dia td { padding-top: 16px; border-bottom: 1px solid var(--line); font-size: 13px; background: transparent; }
+tr.dia:first-child td { padding-top: 6px; }
 .show-m { display: none; }
 @media (max-width: 700px) { .show-m { display: inline; } }
 .best td { font-weight: 700; color: var(--ok); }

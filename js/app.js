@@ -200,6 +200,10 @@ function semKart(el) {
 }
 
 const doKart = (lista) => lista.filter((x) => x.kartId === kartId);
+const diaSemana = (d) => {
+  const t = new Date(String(d) + "T12:00:00");
+  return isNaN(t) ? "" : ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"][t.getDay()];
+};
 const ordenarSessoes = (l) => [...l].sort((a, b) => (b.data + b.hora).localeCompare(a.data + a.hora));
 
 /* ---------------------------------------------------------------- painel */
@@ -243,10 +247,20 @@ vistas.painel = (el) => {
 
 function tabelaSessoes(lista) {
   if (!lista.length) return '<div class="empty">Ainda não há sessões. Carrega em “Importar”.</div>';
-  return `<table><thead><tr><th>Data</th><th class="hide-m">Hora</th><th>Pista</th><th class="n">Voltas</th><th class="n">Melhor</th><th class="n hide-m">Média</th></tr></thead><tbody>
-  ${lista.map((s) => `<tr class="click ${s.id === sessaoSel ? "sel" : ""}" data-sid="${s.id}"><td>${dPT(s.data)}</td><td class="hide-m">${esc(s.hora?.slice(0, 5))}</td>
-    <td>${esc(s.pista)}</td><td class="n">${s.nVoltas}</td><td class="n"><strong>${tVolta(s.melhorMs)}</strong></td><td class="n muted hide-m">${tVolta(s.mediaMs)}</td></tr>`).join("")}
-  </tbody></table>`;
+  // Agrupado por dia (mais recente primeiro); dentro do dia, pela hora de entrada em pista.
+  const dias = new Map();
+  for (const s of lista) (dias.get(s.data) || dias.set(s.data, []).get(s.data)).push(s);
+  const corpo = [...dias.entries()].sort((a, b) => String(b[0]).localeCompare(String(a[0]))).map(([data, ss]) => {
+    ss.sort((a, b) => String(a.hora || "").localeCompare(String(b.hora || "")));
+    const pistas = [...new Set(ss.map((s) => s.pista).filter(Boolean))].join(", ");
+    const tempos = ss.map((s) => s.melhorMs).filter(Boolean);
+    const melhorDia = tempos.length ? Math.min(...tempos) : null;
+    return `<tr class="dia"><td colspan="5"><strong>${diaSemana(data)} ${dPT(data)}</strong> · ${esc(pistas || "—")}
+        <span class="muted">· ${ss.length} ${ss.length === 1 ? "sessão" : "sessões"}${melhorDia ? " · melhor " + tVolta(melhorDia) : ""}</span></td></tr>`
+      + ss.map((s, i) => `<tr class="click ${s.id === sessaoSel ? "sel" : ""}" data-sid="${s.id}"><td class="muted">${i + 1}.ª</td><td>${esc(s.hora?.slice(0, 5) || "—")}</td>
+        <td class="n">${s.nVoltas}</td><td class="n ${s.melhorMs && s.melhorMs === melhorDia ? "best" : ""}"><strong>${tVolta(s.melhorMs)}</strong></td><td class="n muted hide-m">${tVolta(s.mediaMs)}</td></tr>`).join("");
+  }).join("");
+  return `<table class="sessoes"><thead><tr><th>Sessão</th><th>Entrada</th><th class="n">Voltas</th><th class="n">Melhor</th><th class="n hide-m">Média</th></tr></thead><tbody>${corpo}</tbody></table>`;
 }
 
 /* ---------------------------------------------------------------- sessões */
@@ -288,7 +302,7 @@ function detalhe(s) {
     <table style="margin-top:12px"><thead><tr><th>Volta</th><th class="n">Tempo</th><th class="n">Dif. melhor</th><th></th></tr></thead><tbody>
     ${voltas.map((v) => `<tr class="${melhor && v.n === melhor.n ? "best" : ""}"><td>${v.n}</td><td class="n">${tVolta(v.ms)}</td>
       <td class="n">${melhor && v.tipo === "completa" ? (v.ms === melhor.ms ? "melhor" : "+" + ((v.ms - melhor.ms) / 1000).toFixed(3)) : ""}</td>
-      <td class="kind">${v.tipo === "completa" ? "" : v.tipo === "saida" ? "volta de saída" : "volta de entrada"}</td></tr>`).join("")
+      <td class="kind">${v.tipo === "completa" ? "" : v.tipo === "saida" ? "volta de entrada" : "volta de saída"}</td></tr>`).join("")
       || '<tr><td colspan="4" class="muted">Sem voltas registadas (sessão curta ou sem dados).</td></tr>'}
     </tbody></table>`;
 }
