@@ -121,6 +121,9 @@ export function montarSessao(id, { sessao, xri = {}, resumo = {} }) {
   const completas = voltas.filter((v) => v.tipo === "completa");
   const melhor = completas.reduce((a, v) => (!a || v.ms < a.ms ? v : a), null);
   const vmax = parseFloat(xri.maxvel);
+  // Coordenadas da pista (graus × 10^7 no .xri); servem para juntar AUTO_TRACK à pista certa.
+  const lat = int(xri.track_lat_0 ?? resumo.track_lat_0), lon = int(xri.track_lon_0 ?? resumo.track_lon_0);
+  const temGps = lat && lon && Math.abs(lat) <= 900000000 && Math.abs(lon) <= 1800000000;
   return {
     id,
     data: iso(xri.date || resumo.date),
@@ -134,6 +137,8 @@ export function montarSessao(id, { sessao, xri = {}, resumo = {} }) {
     mediaMs: completas.length ? Math.round(completas.reduce((s, v) => s + v.ms, 0) / completas.length) : null,
     duracaoMs: int(xri.test_dur ?? resumo.test_dur) || null,
     velMax: isFinite(vmax) && vmax > 0 && vmax < 400 ? vmax : null,
+    latPista: temGps ? lat / 1e7 : null,
+    lonPista: temGps ? lon / 1e7 : null,
     temDados: voltas.length > 0,
     voltas,
   };

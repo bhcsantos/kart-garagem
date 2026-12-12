@@ -51,7 +51,7 @@ db.aoMudarUtilizador(async (u) => {
   $("#contaBtn").textContent = db === local ? "?" : nomeConta.trim()[0].toUpperCase();
   $("#contaBtn").title = nomeConta;
   db.guardarPerfil({ nome: u.displayName || null, email: u.email || null, ultimoAcesso: agora() }).catch(() => {});
-  pararEscuta = db.escutar((estado) => { E = estado; desenhar(); });
+  pararEscuta = db.escutar((estado) => { E = estado; resolverPistas(E.sessoes); desenhar(); });
 });
 ligarLogin();
 
@@ -200,6 +200,34 @@ function semKart(el) {
 }
 
 const doKart = (lista) => lista.filter((x) => x.kartId === kartId);
+
+/* Pistas: quando o registador não reconhece a pista grava "AUTO_TRACK". Junta essas sessões
+   à pista com nome mais próxima pelas coordenadas GPS (até 3 km); sem coordenadas, e se só
+   houver uma pista com nome, usa essa. Só muda o que se mostra, não os dados guardados. */
+const PISTA_AUTO = /^(auto[\s_-]*track)?$/i;
+const RAIO_PISTA_KM = 3;
+function distKm(a, b) {
+  const r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLon / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(h));
+}
+function resolverPistas(sessoes) {
+  for (const s of sessoes) if (s.pistaRegistador === undefined) s.pistaRegistador = s.pista || "";
+  const comNome = sessoes.filter((s) => !PISTA_AUTO.test(s.pistaRegistador.trim()));
+  const nomes = [...new Set(comNome.map((s) => s.pistaRegistador))];
+  const refs = comNome.filter((s) => s.latPista != null).map((s) => ({ nome: s.pistaRegistador, lat: s.latPista, lon: s.lonPista }));
+  for (const s of sessoes) {
+    s.pista = s.pistaRegistador; s.pistaAuto = false;
+    if (!PISTA_AUTO.test(s.pistaRegistador.trim())) continue;
+    let nome = null, por = "gps";
+    if (s.latPista != null && refs.length) {
+      const aqui = { lat: s.latPista, lon: s.lonPista };
+      const perto = refs.map((r) => [distKm(aqui, r), r.nome]).sort((a, b) => a[0] - b[0])[0];
+      if (perto[0] <= RAIO_PISTA_KM) nome = perto[1];
+    } else if (nomes.length === 1) { nome = nomes[0]; por = "unica"; }
+    if (nome) { s.pista = nome; s.pistaAuto = por; }
+  }
+}
 const diaSemana = (d) => {
   const t = new Date(String(d) + "T12:00:00");
   return isNaN(t) ? "" : ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"][t.getDay()];
@@ -302,8 +330,13 @@ vistas.sessoes = (el) => {
   if (!pistas.includes(pista)) pista = todas.find((s) => s.pista)?.pista || "";
   let piloto = guardado("rankPiloto", "");
   if (piloto && !pilotos.includes(piloto)) piloto = "";
+  const daPista = todas.filter((s) => s.pista === pista && (!piloto || s.piloto === piloto));
+  const diasRank = [...new Set(daPista.filter((s) => s.melhorMs).map((s) => s.data))].sort().reverse();
+  let dia = guardado("rankDia", "");
+  if (dia && !diasRank.includes(dia)) dia = "";
   const filtros = modo !== "voltas" ? "" : `
       ${pistas.length > 1 ? `<select id="rankPista">${pistas.map((p) => `<option ${p === pista ? "selected" : ""}>${esc(p)}</option>`).join("")}</select>` : ""}
+      <select id="rankDia"><option value="">Todos os dias</option>${diasRank.map((d) => `<option value="${esc(d)}" ${d === dia ? "selected" : ""}>${diaSemana(d)} ${dPT(d)}</option>`).join("")}</select>
       ${pilotos.length > 1 ? `<select id="rankPiloto"><option value="">Todos os pilotos</option>${pilotos.map((p) => `<option ${p === piloto ? "selected" : ""}>${esc(p)}</option>`).join("")}</select>` : ""}`;
 
   el.innerHTML = `<div class="head"><h2>Sessões</h2><span class="spacer"></span>
@@ -311,11 +344,12 @@ vistas.sessoes = (el) => {
       <div class="seg" role="tablist"><button data-modo="dias" class="${modo !== "voltas" ? "on" : ""}">Por dia</button><button data-modo="voltas" class="${modo === "voltas" ? "on" : ""}">Voltas mais rápidas</button></div>
       ${modo === "voltas" ? filtros : `<label class="row" style="margin:0;gap:6px"><input type="checkbox" id="soCron" style="width:auto" ${soCronometradas ? "checked" : ""}> só com voltas cronometradas</label>`}</div>
     <div class="split"><div class="card scroll" id="sessLista">${modo === "voltas"
-      ? tabelaVoltas(todas.filter((s) => s.pista === pista && (!piloto || s.piloto === piloto)))
+      ? tabelaVoltas(daPista.filter((s) => !dia || s.data === dia), !!dia)
       : tabelaSessoes(lista)}</div><div class="card" id="sessDetalhe"></div></div>`;
   el.querySelectorAll(".seg [data-modo]").forEach((b) => (b.onclick = () => { guardar("sessModo", b.dataset.modo); desenhar(); }));
   if ($("#soCron")) $("#soCron").onchange = (e) => { guardar("soCron", e.target.checked ? "1" : "0"); desenhar(); };
   if ($("#rankPista")) $("#rankPista").onchange = (e) => { guardar("rankPista", e.target.value); desenhar(); };
+  if ($("#rankDia")) $("#rankDia").onchange = (e) => { guardar("rankDia", e.target.value); desenhar(); };
   if ($("#rankPiloto")) $("#rankPiloto").onchange = (e) => { guardar("rankPiloto", e.target.value); desenhar(); };
   if (curtas.length) $("#removerCurtas").onclick = async () => {
     if (!confirm(`Remover ${curtas.length} sessões com até 2 voltas? As horas do motor não mudam (vêm dos contadores).`)) return;
@@ -332,7 +366,7 @@ vistas.sessoes = (el) => {
 };
 
 const MAX_RANKING = 100;
-function tabelaVoltas(sessoes) {
+function tabelaVoltas(sessoes, umDia = false) {
   const voltas = sessoes.flatMap((s) => (s.voltas || [])
     .filter((v) => v.tipo === "completa" && v.ms > 30000)
     .map((v) => ({ ...v, s })));
@@ -340,10 +374,10 @@ function tabelaVoltas(sessoes) {
   voltas.sort((a, b) => a.ms - b.ms);
   const melhor = voltas[0].ms;
   const top = voltas.slice(0, MAX_RANKING);
-  return `<table class="ranking"><thead><tr><th class="n">#</th><th class="n">Tempo</th><th class="n">Dif.</th><th>Dia</th><th class="hide-m">Sessão</th><th class="n hide-m">Volta</th></tr></thead><tbody>
+  return `<table class="ranking"><thead><tr><th class="n">#</th><th class="n">Tempo</th><th class="n">Dif.</th>${umDia ? "<th>Sessão</th>" : '<th>Dia</th><th class="hide-m">Sessão</th>'}<th class="n hide-m">Volta</th></tr></thead><tbody>
     ${top.map((v, i) => `<tr class="click ${i === 0 ? "best" : ""}" data-sid="${v.s.id}" data-volta="${v.n}"><td class="n muted">${i + 1}</td>
       <td class="n"><strong>${tVolta(v.ms)}</strong></td><td class="n muted">${i === 0 ? "" : "+" + ((v.ms - melhor) / 1000).toFixed(3)}</td>
-      <td>${diaSemana(v.s.data)} ${dPT(v.s.data)}</td><td class="hide-m">${esc(v.s.hora?.slice(0, 5) || "—")}</td><td class="n hide-m">${v.n}</td></tr>`).join("")}
+      ${umDia ? "" : `<td>${diaSemana(v.s.data)} ${dPT(v.s.data)}</td>`}<td class="${umDia ? "" : "hide-m"}">${esc(v.s.hora?.slice(0, 5) || "—")}</td><td class="n hide-m">${v.n}</td></tr>`).join("")}
     </tbody></table>
     <div class="muted" style="font-size:13px;margin-top:8px">${voltas.length > MAX_RANKING ? `As ${MAX_RANKING} mais rápidas de ${voltas.length} voltas` : `${voltas.length} voltas`} de ${sessoes.length} sessões. Sem voltas de entrada e de saída.</div>`;
 }
@@ -355,6 +389,7 @@ function detalhe(s, voltaSel = null) {
   const melhor = voltas.filter((v) => v.tipo === "completa").reduce((a, v) => (!a || v.ms < a.ms ? v : a), null);
   el.innerHTML = `
     <h2>${esc(s.pista)} · ${dPT(s.data)} ${esc(s.hora?.slice(0, 5))}</h2>
+    ${s.pistaAuto ? `<div class="muted" style="font-size:13px">O registador gravou ${esc(s.pistaRegistador || "sem pista")}; juntada a ${esc(s.pista)} ${s.pistaAuto === "gps" ? "pela localização" : "por ser a única pista com nome"}.</div>` : ""}
     <div class="muted" style="margin:4px 0 12px">${esc(s.piloto)} · ${s.nVoltas} voltas · duração ${s.duracaoMs ? hm(s.duracaoMs / 1000) : "—"}
       ${s.velMax ? " · vel. máx " + s.velMax + " km/h" : ""} · ${esc(s.ficheiro || s.id)}</div>
     ${grafico(voltas, melhor)}
@@ -624,7 +659,7 @@ async function importar(ficheiros, input) {
       if ((s.nVoltas || 0) < MIN_VOLTAS) continue;
       const id = `${kartId}_${s.id}`;
       const ant = existentes.get(id);
-      if (ant && (ant.temDados || !s.temDados)) continue;
+      if (ant && (ant.temDados || !s.temDados) && (ant.latPista != null || s.latPista == null)) continue;
       ops.push(["gravar", "sessoes", id, { ...s, id: undefined, ficheiro: s.id, kartId, importadoEm: agora() }]);
     }
     const nNovas = ops.length - curtas.length;
