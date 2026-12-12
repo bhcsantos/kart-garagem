@@ -407,18 +407,25 @@ function detalhe(s, voltaSel = null) {
   const melhor = voltas.filter((v) => v.tipo === "completa").reduce((a, v) => (!a || v.ms < a.ms ? v : a), null);
   const comVel = voltas.some((v) => v.vmax != null);
   el.innerHTML = `
-    <h2>${esc(s.pista)} · ${dPT(s.data)} ${esc(s.hora?.slice(0, 5))}</h2>
-    ${s.pistaAuto ? `<div class="muted" style="font-size:13px">O registador gravou ${esc(s.pistaRegistador || "sem pista")}; juntada a ${esc(s.pista)} ${s.pistaAuto === "gps" ? "pela localização" : "por ser a única pista com nome"}.</div>` : ""}
-    <div class="muted" style="margin:4px 0 12px">${esc(s.piloto)} · ${s.nVoltas} voltas · duração ${s.duracaoMs ? hm(s.duracaoMs / 1000) : "—"}
-      ${s.velMax ? " · vel. máx " + s.velMax + " km/h" : ""} · ${esc(s.ficheiro || s.id)}</div>
-    ${s.tempAparelho != null ? `<div class="muted" style="margin:-8px 0 12px;font-size:13px" title="Medida pelo sensor interno do registador; ao sol pode ficar acima da temperatura do ar">Temperatura do ar ≈ ${Math.round(s.tempAparelho)} °C</div>` : ""}
-    ${grafico(voltas, melhor)}
-    <table style="margin-top:12px"><thead><tr><th>Volta</th><th class="n">Tempo</th><th class="n">Dif. melhor</th>${comVel ? '<th class="n">Vel. máx</th><th class="n hide-m">Vel. mín</th><th class="n hide-m">Rot. máx</th>' : ""}<th></th></tr></thead><tbody>
+    <div class="sess-cab">
+      <div class="sess-tit"><h2>${esc(s.pista || "Pista sem nome")}</h2><span class="muted">${diaSemana(s.data)} ${dPT(s.data)} · ${esc(s.hora?.slice(0, 5) || "")}</span></div>
+      <div class="muted sess-sub">${esc(s.piloto || "")}${s.piloto ? " · " : ""}${esc(s.ficheiro || s.id)}</div>
+      ${s.pistaAuto ? `<div class="muted sess-sub">O registador gravou ${esc(s.pistaRegistador || "sem pista")}; juntada a ${esc(s.pista)} ${s.pistaAuto === "gps" ? "pela localização" : "por ser a única pista com nome"}.</div>` : ""}
+    </div>
+    <div class="stats">
+      ${estat("Melhor volta", tVolta(s.melhorMs), s.melhorVolta != null ? "volta " + s.melhorVolta : "", "best")}
+      ${estat("Média", tVolta(s.mediaMs), s.melhorMs && s.mediaMs ? "+" + ((s.mediaMs - s.melhorMs) / 1000).toFixed(3) : "")}
+      ${estat("Voltas", s.nVoltas || 0, s.duracaoMs ? Math.round(s.duracaoMs / 60000) + " min" : "")}
+      ${s.velMax ? estat("Vel. máxima", Math.round(s.velMax), "km/h") : ""}
+      ${s.tempAparelho != null ? estat("Ar", "≈ " + Math.round(s.tempAparelho) + " °C", "aproximada", "", "Medida pelo sensor interno do registador; ao sol pode ficar acima da temperatura do ar") : ""}
+    </div>
+    ${grafico(voltas, melhor, Math.max(300, Math.round((el.clientWidth || 600) - 40)))}
+    <table class="voltas" style="margin-top:12px"><thead><tr><th>Volta</th><th class="n">Tempo</th><th class="n">Dif.</th>${comVel ? '<th class="n">Máx<span class="u">km/h</span></th><th class="n hide-m">Mín<span class="u">km/h</span></th><th class="n hide-m">Rot. máx</th>' : ""}<th></th></tr></thead><tbody>
     ${voltas.map((v) => `<tr class="${melhor && v.n === melhor.n ? "best" : ""} ${v.n === voltaSel ? "sel" : ""} ${v.tipo === "removida" ? "removida" : ""}"><td>${v.n}</td><td class="n">${tVolta(v.ms)}</td>
       <td class="n">${melhor && v.tipo === "completa" ? (v.ms === melhor.ms ? "melhor" : "+" + ((v.ms - melhor.ms) / 1000).toFixed(3)) : ""}</td>
-      ${comVel ? `<td class="n">${v.vmax != null ? Math.round(v.vmax) + " km/h" : ""}</td><td class="n hide-m">${v.vmin != null ? Math.round(v.vmin) + " km/h" : ""}</td><td class="n hide-m">${v.rpmMax ? v.rpmMax.toLocaleString("pt-PT") : ""}</td>` : ""}
-      <td class="kind">${v.tipo === "removida" ? `removida · <button class="link" data-repor="${v.n}">repor</button>`
-        : `${v.tipo === "completa" ? "" : v.tipo === "saida" ? "volta de entrada · " : "volta de saída · "}<button class="link danger" data-remover="${v.n}" title="Tirar esta volta das contas (melhor, média, rankings)">remover</button>`}</td></tr>`).join("")
+      ${comVel ? `<td class="n">${v.vmax != null ? Math.round(v.vmax) : ""}</td><td class="n hide-m">${v.vmin != null ? Math.round(v.vmin) : ""}</td><td class="n hide-m">${v.rpmMax ? v.rpmMax.toLocaleString("pt-PT") : ""}</td>` : ""}
+      <td class="kind">${v.tipo === "removida" ? `<span>removida</span><button class="link" data-repor="${v.n}">repor</button>`
+        : `${v.tipo === "completa" ? "" : `<span>${v.tipo === "saida" ? "entrada" : "saída"}</span>`}<button class="x" data-remover="${v.n}" title="Remover esta volta das contas (melhor, média, rankings)" aria-label="Remover volta ${v.n}">✕</button>`}</td></tr>`).join("")
       || '<tr><td colspan="7" class="muted">Sem voltas registadas (sessão curta ou sem dados).</td></tr>'}
     </tbody></table>
     ${s.temTelemetria ? '<div id="telem" class="telem"><div class="muted">A carregar a telemetria…</div></div>'
@@ -666,22 +673,36 @@ function ligarCursor(caixa, A, B) {
   graf.addEventListener("pointerdown", mover);
 }
 
-function grafico(voltas, melhor) {
+const estat = (rot, val, sub = "", cls = "", title = "") =>
+  `<div class="stat ${cls}" ${title ? `title="${esc(title)}"` : ""}><div class="r">${rot}</div><div class="v">${val}</div><div class="s">${sub || "&nbsp;"}</div></div>`;
+
+/** Tempos por volta. Voltas muito lentas (paragens, bandeiras) ficam no fundo, marcadas, sem esmagar o resto. */
+function grafico(voltas, melhor, W = 560) {
   const pts = voltas.filter((v) => v.tipo === "completa");
   if (pts.length < 2) return "";
-  const W = 560, H = 170, P = { l: 48, r: 10, t: 10, b: 22 };
-  const ys = pts.map((v) => v.ms), lo = Math.min(...ys), hi = Math.max(...ys), amp = Math.max(hi - lo, 200);
+  const H = W < 420 ? 140 : 160, P = { l: 52, r: 14, t: 24, b: 24 };
+  const ord = pts.map((v) => v.ms).sort((a, b) => a - b), med = ord[Math.floor(ord.length / 2)];
+  const normais = ord.filter((ms) => ms <= med * 1.08);
+  const lo = normais[0], hiN = normais[normais.length - 1], amp = Math.max(hiN - lo, 400), hi = lo + amp * 1.12;
   const x = (i) => P.l + (i / (pts.length - 1)) * (W - P.l - P.r);
-  const y = (ms) => P.t + ((ms - lo) / amp) * (H - P.t - P.b);
+  const y = (ms) => P.t + (Math.min(ms, hi) - lo) / (hi - lo) * (H - P.t - P.b);
   const linha = pts.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v.ms).toFixed(1)}`).join("");
+  const area = `${linha}L${x(pts.length - 1).toFixed(1)},${H - P.b}L${x(0).toFixed(1)},${H - P.b}Z`;
   const marcas = [lo, lo + amp / 2, lo + amp];
   const eMelhor = (v) => melhor && v.n === melhor.n;
-  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Tempos por volta">
-    ${marcas.map((t) => `<line x1="${P.l}" x2="${W - P.r}" y1="${y(t)}" y2="${y(t)}" stroke="var(--line)"/><text x="${P.l - 6}" y="${y(t) + 4}" text-anchor="end">${tVolta(Math.round(t))}</text>`).join("")}
-    <path d="${linha}" fill="none" stroke="var(--accent)" stroke-width="2"/>
-    ${pts.map((v, i) => `<circle cx="${x(i)}" cy="${y(v.ms)}" r="${eMelhor(v) ? 5 : 3}" fill="${eMelhor(v) ? "var(--ok)" : "var(--accent)"}"><title>Volta ${v.n}: ${tVolta(v.ms)}</title></circle>
-      <text x="${x(i)}" y="${H - 6}" text-anchor="middle">${v.n}</text>`).join("")}
-  </svg>`;
+  const lentas = pts.filter((v) => v.ms > hi);
+  return `<div class="graf-voltas"><svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Tempos por volta">
+    <defs><linearGradient id="gvA" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".28"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></linearGradient></defs>
+    ${marcas.map((t) => `<line x1="${P.l}" x2="${W - P.r}" y1="${y(t)}" y2="${y(t)}" stroke="var(--line)" stroke-dasharray="3 4"/><text x="${P.l - 8}" y="${y(t) + 4}" text-anchor="end">${tVolta(Math.round(t))}</text>`).join("")}
+    <path d="${area}" fill="url(#gvA)"/>
+    <path d="${linha}" fill="none" stroke="var(--accent)" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+    ${pts.map((v, i) => {
+      const lenta = v.ms > hi;
+      return `<circle cx="${x(i)}" cy="${y(v.ms)}" r="${eMelhor(v) ? 6 : 3.5}" fill="${eMelhor(v) ? "var(--ok)" : lenta ? "var(--warn)" : "var(--panel)"}" stroke="${eMelhor(v) ? "var(--ok)" : lenta ? "var(--warn)" : "var(--accent)"}" stroke-width="2"><title>Volta ${v.n}: ${tVolta(v.ms)}</title></circle>
+      ${eMelhor(v) ? `<text x="${x(i)}" y="${y(v.ms) - 10}" text-anchor="middle" class="melhor">${tVolta(v.ms)}</text>` : ""}
+      <text x="${x(i)}" y="${H - 6}" text-anchor="middle">${v.n}</text>`;
+    }).join("")}
+  </svg>${lentas.length ? `<div class="graf-nota"><span class="ponto-lento"></span>Fora da escala: ${lentas.map((v) => `volta ${v.n} (${tVolta(v.ms)})`).join(", ")}</div>` : ""}</div>`;
 }
 
 /* ---------------------------------------------------------------- contadores */
