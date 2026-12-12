@@ -1,6 +1,6 @@
 // Service worker simples: rede primeiro, cache como reserva (para abrir sem rede na pista).
-const CACHE = "kart-garagem-v27";
-const BASE = ["./", "index.html", "css/style.css", "js/app.js", "js/config.js", "js/db.js", "js/db-local.js","js/xrk.js", "js/manutencao.js", "icon.svg", "manifest.webmanifest"];
+const CACHE = "kart-garagem-v28";
+const BASE = ["./", "index.html", "css/style.css", "js/app.js", "js/config.js", "js/db.js", "js/db-local.js","js/xrk.js", "js/meteo.js", "js/manutencao.js", "icon.svg", "manifest.webmanifest"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(BASE)).then(() => self.skipWaiting()));

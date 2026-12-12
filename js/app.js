@@ -1,9 +1,11 @@
 import { configurado } from "./config.js";
 import { importarFicheiros, deB64 } from "./xrk.js";
+import * as meteo from "./meteo.js";
 import {
   CONTADOR_BASE, TAREFAS_EXEMPLO, PLANOS, VERIFICACOES_SESSAO, ultimasLeituras, leituraBase, tarefasComEstado, resumoCustos,
 } from "./manutencao.js";
 
+let aBuscarMeteo = false;
 const MIN_VOLTAS = 3; // sessões com menos voltas são descartadas na importação
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -52,7 +54,14 @@ db.aoMudarUtilizador(async (u) => {
   $("#contaBtn").textContent = db === local ? "?" : nomeConta.trim()[0].toUpperCase();
   $("#contaBtn").title = nomeConta;
   db.guardarPerfil({ nome: u.displayName || null, email: u.email || null, ultimoAcesso: agora() }).catch(() => {});
-  pararEscuta = db.escutar((estado) => { E = estado; aplicarRemocoes(E.sessoes); resolverPistas(E.sessoes); desenhar(); });
+  pararEscuta = db.escutar((estado) => {
+    E = estado; aplicarRemocoes(E.sessoes); resolverPistas(E.sessoes); desenhar();
+    // Tempo na pista: só para sessões que ainda não o têm guardado.
+    if (!aBuscarMeteo && E.sessoes.some((x) => !x.meteo)) {
+      aBuscarMeteo = true;
+      meteo.completarMeteo(E.sessoes, (id, d) => db.gravar("sessoes", id, d)).finally(() => (aBuscarMeteo = false));
+    }
+  });
 });
 ligarLogin();
 
@@ -419,7 +428,9 @@ function detalhe(s, voltaSel = null) {
       ${estat("Média", tVolta(s.mediaMs), s.melhorMs && s.mediaMs ? "+" + ((s.mediaMs - s.melhorMs) / 1000).toFixed(3) : "")}
       ${estat("Voltas", s.nVoltas || 0, s.duracaoMs ? Math.round(s.duracaoMs / 60000) + " min" : "")}
       ${s.velMax ? estat("Vel. máxima", Math.round(s.velMax), "km/h") : ""}
-      ${s.tempAparelho != null ? estat("Ar", "≈ " + Math.round(s.tempAparelho) + " °C", "aproximada", "", "Medida pelo sensor interno do registador; ao sol pode ficar acima da temperatura do ar") : ""}
+      ${s.meteo ? estat("Tempo", `${n1(s.meteo.temp)} °C<span class="ico" aria-hidden="true">${meteo.icone(s.meteo)}</span>`, `${meteo.descricao(s.meteo)}<br>${meteo.piso(s.meteo)}`, "tempo" + (s.meteo.chuva3h >= 0.3 ? " molhado" : ""),
+          `Às ${s.meteo.hora}h: nuvens ${s.meteo.nuvens} %, vento ${s.meteo.vento} km/h, humidade ${s.meteo.hum} %, chuva nas últimas 3 h ${n1(s.meteo.chuva3h)} mm (Open-Meteo)`)
+        : s.tempAparelho != null ? estat("Ar", "≈ " + Math.round(s.tempAparelho) + " °C", "aproximada", "", "Medida pelo sensor interno do registador; ao sol pode ficar acima da temperatura do ar") : ""}
     </div>
     ${grafico(voltas, melhor, Math.max(300, Math.round((el.clientWidth || 600) - 40)))}
     <table class="voltas" style="margin-top:12px"><thead><tr><th>Volta</th><th class="n">Tempo</th><th class="n">Dif.</th>${comVel ? '<th class="n">Máx<span class="u">km/h</span></th><th class="n hide-m">Mín<span class="u">km/h</span></th><th class="n hide-m">Rot. máx</th>' : ""}<th></th></tr></thead><tbody>
@@ -504,17 +515,18 @@ async function mostrarTelemetria(s, voltaSel, melhor) {
   const A = cortarVolta(T, va);
   let B = null, nomeB = "", tempoB = null, arB = null;
   // Com duas voltas, a temperatura do ar de cada uma ajuda a explicar diferenças.
-  const ar = (t) => (B && t != null ? ` · ≈ ${Math.round(t)} °C` : "");
+  const ar = (x) => !B || !x ? "" : x.meteo ? ` · ${meteo.icone(x.meteo)} ${Math.round(x.meteo.temp)} °C${x.meteo.chuva3h >= 0.3 ? " · molhado" : ""}`
+    : x.tempAparelho != null ? ` · ≈ ${Math.round(x.tempAparelho)} °C` : "";
   const ext = externas.find((e) => e.chave === telemEscolha.comp);
   if (ext) {
     let TB = null;
     try { TB = await obterTelemetria(ext.sess.id); } catch (e) { console.error(e); }
     if (caixa !== $("#telem")) return;
     const v = TB?.voltas.find((x) => x.n === ext.sess.melhorVolta);
-    if (v) { B = cortarVolta(TB, v, T); nomeB = ext.rotulo; tempoB = v.ms; arB = ext.sess.tempAparelho; }
+    if (v) { B = cortarVolta(TB, v, T); nomeB = ext.rotulo; tempoB = v.ms; arB = ext.sess; }
   } else {
     const vb = voltas.find((v) => String(v.n) === telemEscolha.comp && v !== va);
-    if (vb) { B = cortarVolta(T, vb); nomeB = `Volta ${vb.n}`; tempoB = vb.ms; arB = s.tempAparelho; }
+    if (vb) { B = cortarVolta(T, vb); nomeB = `Volta ${vb.n}`; tempoB = vb.ms; arB = s; }
   }
   // Gráficos desenhados à largura real (texto legível no telemóvel).
   caixa.innerHTML = `
@@ -534,7 +546,7 @@ async function mostrarTelemetria(s, voltaSel, melhor) {
         <table class="leit" id="telLeitura">
           <thead><tr><th data-k="d">—</th><th>km/h</th><th>rpm</th><th>g lat.</th><th>°/s</th></tr></thead>
           <tbody>
-            <tr class="la"><td><span class="sw"></span><b>Volta ${va.n}</b><small>${tVolta(va.ms)}${ar(s.tempAparelho)}</small></td><td data-k="vel">—</td><td data-k="rpm">—</td><td data-k="ay">—</td><td data-k="gz">—</td></tr>
+            <tr class="la"><td><span class="sw"></span><b>Volta ${va.n}</b><small>${tVolta(va.ms)}${ar(s)}</small></td><td data-k="vel">—</td><td data-k="rpm">—</td><td data-k="ay">—</td><td data-k="gz">—</td></tr>
             ${B ? `<tr class="lb"><td><span class="sw"></span><b>${esc(nomeB)}</b><small>${tVolta(tempoB)}${ar(arB)}</small></td><td data-k="vel">—</td><td data-k="rpm">—</td><td data-k="ay">—</td><td data-k="gz">—</td></tr>` : ""}
           </tbody>
         </table>

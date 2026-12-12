@@ -302,3 +302,7 @@ table.leit td.mais { font-weight: 700; }
 .leit-dif { font-size: 13px; color: var(--muted); min-height: 18px; margin-bottom: 4px; }
 .leit-dif b.pior { color: var(--bad); } .leit-dif b.melhor { color: var(--ok); } .leit-dif b.ta { color: var(--accent); }
 @media (max-width: 1100px) { table.leit td:first-child small { display: block; font-size: 11px; line-height: 1.1; } table.leit td:first-child b { display: inline; } }
+/* quadrado do tempo: símbolo grande à direita */
+.stat.tempo { position: relative; padding-right: 64px; grid-column: span 2; }
+.stat.tempo .ico { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font-size: 40px; line-height: 1; }
+.stat.tempo.molhado .s { color: var(--accent); }
