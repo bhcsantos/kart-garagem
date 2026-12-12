@@ -91,6 +91,10 @@ tr.dia:hover td { color: var(--accent); }
 tr.dia .chev { display: inline-block; width: 0; height: 0; margin: 0 8px 1px 0; vertical-align: middle;
   border-left: 5px solid currentColor; border-top: 4px solid transparent; border-bottom: 4px solid transparent; transition: transform .15s; }
 tr.dia.aberto .chev { transform: rotate(90deg); }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 3px; background: var(--panel); }
+.seg button { border: 0; background: transparent; color: var(--muted); padding: 6px 12px; border-radius: 999px; font: inherit; font-size: 14px; cursor: pointer; }
+.seg button.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.head > select { width: auto; }
 .show-m { display: none; }
 @media (max-width: 700px) { .show-m { display: inline; } }
 .best td { font-weight: 700; color: var(--ok); }

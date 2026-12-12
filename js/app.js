@@ -288,16 +288,35 @@ vistas.sessoes = (el) => {
   if (!kartId) return semKart(el);
   const todas = ordenarSessoes(doKart(E.sessoes));
   const curtas = todas.filter((s) => (s.nVoltas || 0) < MIN_VOLTAS);
+  const modo = guardado("sessModo", "dias");
   const soCronometradas = guardado("soCron", "1") !== "0";
   const lista = soCronometradas ? todas.filter((s) => s.melhorMs) : todas;
-  if (!sessaoSel || !lista.find((s) => s.id === sessaoSel)) sessaoSel = lista[0]?.id || null;
+  if (!sessaoSel || !todas.find((s) => s.id === sessaoSel)) sessaoSel = lista[0]?.id || null;
   const diaSel = lista.find((s) => s.id === sessaoSel)?.data;
   if (diaSel && !diasAbertos.has(diaSel)) { diasAbertos.clear(); diasAbertos.add(diaSel); }
+
+  // Modo "voltas mais rápidas": todas as voltas cronometradas, de todas as sessões, por tempo.
+  const pistas = [...new Set(todas.map((s) => s.pista).filter(Boolean))].sort();
+  const pilotos = [...new Set(todas.map((s) => s.piloto).filter(Boolean))].sort();
+  let pista = guardado("rankPista", "");
+  if (!pistas.includes(pista)) pista = todas.find((s) => s.pista)?.pista || "";
+  let piloto = guardado("rankPiloto", "");
+  if (piloto && !pilotos.includes(piloto)) piloto = "";
+  const filtros = modo !== "voltas" ? "" : `
+      ${pistas.length > 1 ? `<select id="rankPista">${pistas.map((p) => `<option ${p === pista ? "selected" : ""}>${esc(p)}</option>`).join("")}</select>` : ""}
+      ${pilotos.length > 1 ? `<select id="rankPiloto"><option value="">Todos os pilotos</option>${pilotos.map((p) => `<option ${p === piloto ? "selected" : ""}>${esc(p)}</option>`).join("")}</select>` : ""}`;
+
   el.innerHTML = `<div class="head"><h2>Sessões</h2><span class="spacer"></span>
       ${curtas.length ? `<button class="ghost" id="removerCurtas">Remover ${curtas.length} sessões curtas (até 2 voltas)</button>` : ""}
-      <label class="row" style="margin:0;gap:6px"><input type="checkbox" id="soCron" style="width:auto" ${soCronometradas ? "checked" : ""}> só com voltas cronometradas</label></div>
-    <div class="split"><div class="card scroll" id="sessLista">${tabelaSessoes(lista)}</div><div class="card" id="sessDetalhe"></div></div>`;
-  $("#soCron").onchange = (e) => { guardar("soCron", e.target.checked ? "1" : "0"); desenhar(); };
+      <div class="seg" role="tablist"><button data-modo="dias" class="${modo !== "voltas" ? "on" : ""}">Por dia</button><button data-modo="voltas" class="${modo === "voltas" ? "on" : ""}">Voltas mais rápidas</button></div>
+      ${modo === "voltas" ? filtros : `<label class="row" style="margin:0;gap:6px"><input type="checkbox" id="soCron" style="width:auto" ${soCronometradas ? "checked" : ""}> só com voltas cronometradas</label>`}</div>
+    <div class="split"><div class="card scroll" id="sessLista">${modo === "voltas"
+      ? tabelaVoltas(todas.filter((s) => s.pista === pista && (!piloto || s.piloto === piloto)))
+      : tabelaSessoes(lista)}</div><div class="card" id="sessDetalhe"></div></div>`;
+  el.querySelectorAll(".seg [data-modo]").forEach((b) => (b.onclick = () => { guardar("sessModo", b.dataset.modo); desenhar(); }));
+  if ($("#soCron")) $("#soCron").onchange = (e) => { guardar("soCron", e.target.checked ? "1" : "0"); desenhar(); };
+  if ($("#rankPista")) $("#rankPista").onchange = (e) => { guardar("rankPista", e.target.value); desenhar(); };
+  if ($("#rankPiloto")) $("#rankPiloto").onchange = (e) => { guardar("rankPiloto", e.target.value); desenhar(); };
   if (curtas.length) $("#removerCurtas").onclick = async () => {
     if (!confirm(`Remover ${curtas.length} sessões com até 2 voltas? As horas do motor não mudam (vêm dos contadores).`)) return;
     await db.emLote(curtas.map((s) => ["apagar", "sessoes", s.id]));
@@ -306,13 +325,30 @@ vistas.sessoes = (el) => {
   el.querySelectorAll("#sessLista [data-sid]").forEach((r) => (r.onclick = () => {
     sessaoSel = r.dataset.sid;
     el.querySelectorAll("#sessLista tr").forEach((x) => x.classList.toggle("sel", x === r));
-    detalhe(todas.find((s) => s.id === sessaoSel));
+    detalhe(todas.find((s) => s.id === sessaoSel), r.dataset.volta ? Number(r.dataset.volta) : null);
     if (window.innerWidth < 900) $("#sessDetalhe").scrollIntoView({ behavior: "smooth", block: "start" });
   }));
   detalhe(todas.find((s) => s.id === sessaoSel));
 };
 
-function detalhe(s) {
+const MAX_RANKING = 100;
+function tabelaVoltas(sessoes) {
+  const voltas = sessoes.flatMap((s) => (s.voltas || [])
+    .filter((v) => v.tipo === "completa" && v.ms > 30000)
+    .map((v) => ({ ...v, s })));
+  if (!voltas.length) return '<div class="empty">Sem voltas cronometradas.</div>';
+  voltas.sort((a, b) => a.ms - b.ms);
+  const melhor = voltas[0].ms;
+  const top = voltas.slice(0, MAX_RANKING);
+  return `<table class="ranking"><thead><tr><th class="n">#</th><th class="n">Tempo</th><th class="n">Dif.</th><th>Dia</th><th class="hide-m">Sessão</th><th class="n hide-m">Volta</th></tr></thead><tbody>
+    ${top.map((v, i) => `<tr class="click ${i === 0 ? "best" : ""}" data-sid="${v.s.id}" data-volta="${v.n}"><td class="n muted">${i + 1}</td>
+      <td class="n"><strong>${tVolta(v.ms)}</strong></td><td class="n muted">${i === 0 ? "" : "+" + ((v.ms - melhor) / 1000).toFixed(3)}</td>
+      <td>${diaSemana(v.s.data)} ${dPT(v.s.data)}</td><td class="hide-m">${esc(v.s.hora?.slice(0, 5) || "—")}</td><td class="n hide-m">${v.n}</td></tr>`).join("")}
+    </tbody></table>
+    <div class="muted" style="font-size:13px;margin-top:8px">${voltas.length > MAX_RANKING ? `As ${MAX_RANKING} mais rápidas de ${voltas.length} voltas` : `${voltas.length} voltas`} de ${sessoes.length} sessões. Sem voltas de entrada e de saída.</div>`;
+}
+
+function detalhe(s, voltaSel = null) {
   const el = $("#sessDetalhe");
   if (!s) { el.innerHTML = '<div class="empty">Escolhe uma sessão.</div>'; return; }
   const voltas = s.voltas || [];
@@ -323,7 +359,7 @@ function detalhe(s) {
       ${s.velMax ? " · vel. máx " + s.velMax + " km/h" : ""} · ${esc(s.ficheiro || s.id)}</div>
     ${grafico(voltas, melhor)}
     <table style="margin-top:12px"><thead><tr><th>Volta</th><th class="n">Tempo</th><th class="n">Dif. melhor</th><th></th></tr></thead><tbody>
-    ${voltas.map((v) => `<tr class="${melhor && v.n === melhor.n ? "best" : ""}"><td>${v.n}</td><td class="n">${tVolta(v.ms)}</td>
+    ${voltas.map((v) => `<tr class="${melhor && v.n === melhor.n ? "best" : ""} ${v.n === voltaSel ? "sel" : ""}"><td>${v.n}</td><td class="n">${tVolta(v.ms)}</td>
       <td class="n">${melhor && v.tipo === "completa" ? (v.ms === melhor.ms ? "melhor" : "+" + ((v.ms - melhor.ms) / 1000).toFixed(3)) : ""}</td>
       <td class="kind">${v.tipo === "completa" ? "" : v.tipo === "saida" ? "volta de entrada" : "volta de saída"}</td></tr>`).join("")
       || '<tr><td colspan="4" class="muted">Sem voltas registadas (sessão curta ou sem dados).</td></tr>'}
