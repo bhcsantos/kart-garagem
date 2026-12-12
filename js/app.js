@@ -4,6 +4,7 @@ import {
   CONTADOR_BASE, TAREFAS_EXEMPLO, PLANOS, VERIFICACOES_SESSAO, ultimasLeituras, leituraBase, tarefasComEstado, resumoCustos,
 } from "./manutencao.js";
 
+const MIN_VOLTAS = 3; // sessões com menos voltas são descartadas na importação
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const tVolta = (ms) => {
@@ -537,16 +538,22 @@ async function importar(ficheiros, input) {
     });
     const existentes = new Map(doKart(E.sessoes).map((s) => [s.id, s]));
     const ops = [];
+    // Sessões com 1 ou 2 voltas (só saída/entrada da box) não interessam: descartam-se.
+    const curtas = doKart(E.sessoes).filter((s) => (s.nVoltas || 0) < MIN_VOLTAS);
+    for (const s of curtas) ops.push(["apagar", "sessoes", s.id]);
     for (const s of r.sessoes) {
+      if ((s.nVoltas || 0) < MIN_VOLTAS) continue;
       const id = `${kartId}_${s.id}`;
       const ant = existentes.get(id);
       if (ant && (ant.temDados || !s.temDados)) continue;
       ops.push(["gravar", "sessoes", id, { ...s, id: undefined, ficheiro: s.id, kartId, importadoEm: agora() }]);
     }
-    txt.textContent = `A guardar ${ops.length} sessões…`;
+    const nNovas = ops.length - curtas.length;
+    txt.textContent = `A guardar ${nNovas} sessões…`;
     await db.emLote(ops);
     const nCont = r.contadores ? await gravarLeituras(r.contadores, "registador") : 0;
-    txt.textContent = `Feito: ${ops.length} sessões novas ou atualizadas, ${nCont} leituras de contadores novas.`;
+    txt.textContent = `Feito: ${nNovas} sessões novas ou atualizadas, ${nCont} leituras de contadores novas`
+      + (curtas.length ? `, ${curtas.length} sessões curtas removidas.` : ".");
   } catch (e) {
     console.error(e);
     txt.textContent = "Erro ao importar: " + e.message;
