@@ -52,7 +52,7 @@ db.aoMudarUtilizador(async (u) => {
   $("#contaBtn").textContent = db === local ? "?" : nomeConta.trim()[0].toUpperCase();
   $("#contaBtn").title = nomeConta;
   db.guardarPerfil({ nome: u.displayName || null, email: u.email || null, ultimoAcesso: agora() }).catch(() => {});
-  pararEscuta = db.escutar((estado) => { E = estado; resolverPistas(E.sessoes); desenhar(); });
+  pararEscuta = db.escutar((estado) => { E = estado; aplicarRemocoes(E.sessoes); resolverPistas(E.sessoes); desenhar(); });
 });
 ligarLogin();
 
@@ -212,6 +212,22 @@ function distKm(a, b) {
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLon / 2) ** 2;
   return 12742 * Math.asin(Math.sqrt(h));
 }
+/** Voltas removidas pelo utilizador ficam com tipo "removida" e saem das contas (melhor, média, rankings). */
+function aplicarRemocoes(sessoes) {
+  for (const s of sessoes) {
+    // Valores ignorados pelo utilizador (ex.: velocidade máxima com um pico de GPS).
+    if (s.ignorar?.includes("velMax")) { s.velMaxOriginal = s.velMax; s.velMax = null; }
+    if (s.ignorar?.includes("melhor") && !(s.voltas || []).length) { s.melhorOriginal = s.melhorMs; s.melhorMs = null; s.melhorVolta = null; s.mediaMs = null; }
+    if (!s.voltasRemovidas?.length || !s.voltas) continue;
+    const fora = new Set(s.voltasRemovidas);
+    s.voltas = s.voltas.map((v) => (fora.has(v.n) ? { ...v, tipo: "removida", tipoOriginal: v.tipo } : v));
+    const comp = s.voltas.filter((v) => v.tipo === "completa");
+    const m = comp.reduce((a, v) => (!a || v.ms < a.ms ? v : a), null);
+    s.melhorMs = m ? m.ms : null; s.melhorVolta = m ? m.n : null;
+    s.mediaMs = comp.length ? Math.round(comp.reduce((a, v) => a + v.ms, 0) / comp.length) : null;
+  }
+}
+
 function resolverPistas(sessoes) {
   for (const s of sessoes) if (s.pistaRegistador === undefined) s.pistaRegistador = s.pista || "";
   const comNome = sessoes.filter((s) => !PISTA_AUTO.test(s.pistaRegistador.trim()));
@@ -292,10 +308,8 @@ function tabelaSessoes(lista) {
     const pistas = [...new Set(ss.map((s) => s.pista).filter(Boolean))].join(", ");
     const tempos = ss.map((s) => s.melhorMs).filter(Boolean);
     const melhorDia = tempos.length ? Math.min(...tempos) : null;
-    const temps = ss.map((s) => s.tempAparelho).filter((t) => t != null);
-    const tempDia = temps.length ? `${Math.round(Math.min(...temps))}${Math.round(Math.max(...temps)) !== Math.round(Math.min(...temps)) ? "–" + Math.round(Math.max(...temps)) : ""} °C` : "";
     return `<tr class="dia ${aberto ? "aberto" : ""}" data-dia="${esc(data)}"><td colspan="4"><span class="chev"></span><strong>${diaSemana(data)} ${dPT(data)}</strong> · ${esc(pistas || "—")}
-        <span class="muted">· ${ss.length} ${ss.length === 1 ? "sessão" : "sessões"}${melhorDia ? " · melhor " + tVolta(melhorDia) : ""}${tempDia ? " · ≈ " + tempDia : ""}</span></td></tr>`
+        <span class="muted">· ${ss.length} ${ss.length === 1 ? "sessão" : "sessões"}${melhorDia ? " · melhor " + tVolta(melhorDia) : ""}</span></td></tr>`
       + ss.map((s) => `<tr class="click ${s.id === sessaoSel ? "sel" : ""}" data-sid="${s.id}" data-de="${esc(data)}" ${aberto ? "" : "hidden"}><td>${esc(s.hora?.slice(0, 5) || "—")}</td>
         <td class="n">${s.nVoltas}</td><td class="n ${s.melhorMs && s.melhorMs === melhorDia ? "best" : ""}"><strong>${tVolta(s.melhorMs)}</strong></td><td class="n muted hide-m">${tVolta(s.mediaMs)}</td></tr>`).join("");
   }).join("");
@@ -318,7 +332,7 @@ function ligarDias(el) {
 vistas.sessoes = (el) => {
   if (!kartId) return semKart(el);
   const todas = ordenarSessoes(doKart(E.sessoes));
-  const curtas = todas.filter((s) => (s.nVoltas || 0) < MIN_VOLTAS);
+  const nSug = sugestoesLimpeza().length;
   const modo = guardado("sessModo", "dias");
   const soCronometradas = guardado("soCron", "1") !== "0";
   // Pista: filtro comum aos dois modos ("" = todas as pistas, só no modo por dia).
@@ -345,7 +359,7 @@ vistas.sessoes = (el) => {
       ${pilotos.length > 1 ? `<select id="rankPiloto"><option value="">Todos os pilotos</option>${pilotos.map((p) => `<option ${p === piloto ? "selected" : ""}>${esc(p)}</option>`).join("")}</select>` : ""}`;
 
   el.innerHTML = `<div class="head"><h2>Sessões</h2><span class="spacer"></span>
-      ${curtas.length ? `<button class="ghost" id="removerCurtas">Remover ${curtas.length} sessões curtas (até 2 voltas)</button>` : ""}
+      <button class="ghost" id="irDados">Limpar dados${nSug ? ` <span class="pill aviso">${nSug}</span>` : ""}</button>
       ${pistas.length ? `<select id="rankPista" title="Pista">${modo === "voltas" ? "" : '<option value="">Todas as pistas</option>'}${pistas.map((p) => `<option ${p === (modo === "voltas" ? pista : pistaFiltro) ? "selected" : ""}>${esc(p)}</option>`).join("")}</select>` : ""}
       <div class="seg" role="tablist"><button data-modo="dias" class="${modo !== "voltas" ? "on" : ""}">Por dia</button><button data-modo="voltas" class="${modo === "voltas" ? "on" : ""}">Voltas mais rápidas</button></div>
       ${modo === "voltas" ? filtros : `<label class="row" style="margin:0;gap:6px"><input type="checkbox" id="soCron" style="width:auto" ${soCronometradas ? "checked" : ""}> só com voltas cronometradas</label>`}</div>
@@ -357,10 +371,7 @@ vistas.sessoes = (el) => {
   if ($("#rankPista")) $("#rankPista").onchange = (e) => { guardar("rankPista", e.target.value); desenhar(); };
   if ($("#rankDia")) $("#rankDia").onchange = (e) => { guardar("rankDia", e.target.value); desenhar(); };
   if ($("#rankPiloto")) $("#rankPiloto").onchange = (e) => { guardar("rankPiloto", e.target.value); desenhar(); };
-  if (curtas.length) $("#removerCurtas").onclick = async () => {
-    if (!confirm(`Remover ${curtas.length} sessões com até 2 voltas? As horas do motor não mudam (vêm dos contadores).`)) return;
-    await db.emLote(curtas.flatMap((s) => [["apagar", "sessoes", s.id], ["apagar", "telemetria", s.id]]));
-  };
+  $("#irDados").onclick = () => mostrar("dados");
   ligarDias($("#sessLista"));
   el.querySelectorAll("#sessLista [data-sid]").forEach((r) => (r.onclick = () => {
     sessaoSel = r.dataset.sid;
@@ -403,14 +414,17 @@ function detalhe(s, voltaSel = null) {
     ${s.tempAparelho != null ? `<div class="muted" style="margin:-8px 0 12px;font-size:13px" title="Medida pelo sensor interno do registador; ao sol pode ficar acima da temperatura do ar">Temperatura do ar ≈ ${Math.round(s.tempAparelho)} °C</div>` : ""}
     ${grafico(voltas, melhor)}
     <table style="margin-top:12px"><thead><tr><th>Volta</th><th class="n">Tempo</th><th class="n">Dif. melhor</th>${comVel ? '<th class="n">Vel. máx</th><th class="n hide-m">Vel. mín</th><th class="n hide-m">Rot. máx</th>' : ""}<th></th></tr></thead><tbody>
-    ${voltas.map((v) => `<tr class="${melhor && v.n === melhor.n ? "best" : ""} ${v.n === voltaSel ? "sel" : ""}"><td>${v.n}</td><td class="n">${tVolta(v.ms)}</td>
+    ${voltas.map((v) => `<tr class="${melhor && v.n === melhor.n ? "best" : ""} ${v.n === voltaSel ? "sel" : ""} ${v.tipo === "removida" ? "removida" : ""}"><td>${v.n}</td><td class="n">${tVolta(v.ms)}</td>
       <td class="n">${melhor && v.tipo === "completa" ? (v.ms === melhor.ms ? "melhor" : "+" + ((v.ms - melhor.ms) / 1000).toFixed(3)) : ""}</td>
       ${comVel ? `<td class="n">${v.vmax != null ? Math.round(v.vmax) + " km/h" : ""}</td><td class="n hide-m">${v.vmin != null ? Math.round(v.vmin) + " km/h" : ""}</td><td class="n hide-m">${v.rpmMax ? v.rpmMax.toLocaleString("pt-PT") : ""}</td>` : ""}
-      <td class="kind">${v.tipo === "completa" ? "" : v.tipo === "saida" ? "volta de entrada" : "volta de saída"}</td></tr>`).join("")
+      <td class="kind">${v.tipo === "removida" ? `removida · <button class="link" data-repor="${v.n}">repor</button>`
+        : `${v.tipo === "completa" ? "" : v.tipo === "saida" ? "volta de entrada · " : "volta de saída · "}<button class="link danger" data-remover="${v.n}" title="Tirar esta volta das contas (melhor, média, rankings)">remover</button>`}</td></tr>`).join("")
       || '<tr><td colspan="7" class="muted">Sem voltas registadas (sessão curta ou sem dados).</td></tr>'}
     </tbody></table>
     ${s.temTelemetria ? '<div id="telem" class="telem"><div class="muted">A carregar a telemetria…</div></div>'
       : `<div class="hint" style="margin-top:12px">Sem telemetria guardada. Volta a importar o ficheiro ${esc(s.ficheiro || "")}.xrz para a ver aqui.</div>`}`;
+  el.querySelectorAll("[data-remover]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); removerVoltas([[s, Number(b.dataset.remover)]]); }));
+  el.querySelectorAll("[data-repor]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); reporVolta(s, Number(b.dataset.repor)); }));
   if (s.temTelemetria) mostrarTelemetria(s, voltaSel, melhor);
 }
 
@@ -463,7 +477,7 @@ async function mostrarTelemetria(s, voltaSel, melhor) {
   if (!T) { caixa.innerHTML = '<div class="muted">Não consegui carregar a telemetria desta sessão.</div>'; return; }
   const voltas = T.voltas.filter((v) => v.ms > 0);
   const tipoDe = (v) => (s.voltas || []).find((x) => x.n === v.n)?.tipo;
-  const nome = (v) => `Volta ${v.n} · ${tVolta(v.ms)}${melhor && v.n === melhor.n ? " (melhor)" : tipoDe(v) === "saida" ? " (entrada)" : tipoDe(v) === "entrada" ? " (saída)" : ""}`;
+  const nome = (v) => `Volta ${v.n} · ${tVolta(v.ms)}${melhor && v.n === melhor.n ? " (melhor)" : tipoDe(v) === "saida" ? " (entrada)" : tipoDe(v) === "entrada" ? " (saída)" : tipoDe(v) === "removida" ? " (removida)" : ""}`;
   // Voltas de outras sessões na mesma pista: a melhor de sempre e a melhor do dia.
   const naPista = (E.sessoes || []).filter((x) => x.kartId === s.kartId && x.pista === s.pista && x.melhorMs);
   // Voltas cortadas (ex.: 16 s numa pista de 50 s) não contam: abaixo de 80 % da mediana das melhores.
@@ -851,10 +865,11 @@ vistas.conta = (el) => {
       <div class="card"><h3>Kart atual</h3>${k ? `<p><strong>${esc(k.nome)}</strong><br><span class="muted">${esc([k.chassis, k.motor].filter(Boolean).join(" · "))}</span></p>
         <div class="row"><button class="ghost" id="editarKart">Editar</button><button class="link danger" id="apagarKart">Apagar kart e os seus dados</button></div>` : '<p class="muted">Nenhum.</p>'}</div>
       <div class="card"><h3>Os teus dados</h3><p class="muted">Exporta tudo num ficheiro JSON, ou apaga todos os dados guardados (a conta de login mantém-se).</p>
-        <div class="row"><button class="ghost" id="exportar">Exportar JSON</button><button class="link danger" id="apagarTudo">Apagar todos os dados</button></div></div>
+        <div class="row"><button class="ghost" id="irDados2">Limpar dados</button><button class="ghost" id="exportar">Exportar JSON</button><button class="link danger" id="apagarTudo">Apagar todos os dados</button></div></div>
     </div>
     <p class="muted"><a href="ajuda.html">Ajuda</a> · <a href="privacidade.html">Privacidade</a></p>`;
   $("#sair").onclick = () => db.sair();
+  $("#irDados2").onclick = () => mostrar("dados");
   if (k) {
     $("#editarKart").onclick = () => dialogoKart(k);
     $("#apagarKart").onclick = async () => {
@@ -878,6 +893,125 @@ vistas.conta = (el) => {
     if (prompt('Isto apaga TODOS os teus karts, sessões, contadores, manutenções e despesas. Escreve "APAGAR" para confirmar.') !== "APAGAR") return;
     await db.apagarTudo();
   };
+};
+
+/* ---------------------------------------------------------------- limpar dados */
+const mediana = (l) => { const v = [...l].sort((a, b) => a - b); return v.length ? v[Math.floor(v.length / 2)] : null; };
+
+/** Dados que parecem impossíveis face ao normal registado neste kart. */
+function sugestoesLimpeza() {
+  if (!kartId || !E) return [];
+  const ss = doKart(E.sessoes), out = [];
+  // Voltas completas muito mais rápidas do que o normal na pista (voltas cortadas ou mal medidas).
+  for (const pista of new Set(ss.map((s) => s.pista))) {
+    const daPista = ss.filter((s) => s.pista === pista);
+    const tempos = daPista.flatMap((s) => (s.voltas || []).filter((v) => v.tipo === "completa").map((v) => v.ms));
+    const med = mediana(tempos);
+    if (!med || tempos.length < 10) continue;
+    for (const s of daPista) if (!(s.voltas || []).length && s.melhorMs && s.melhorMs < med * 0.8) out.push({ tipo: "campo", campo: "melhor", s,
+      texto: `Melhor volta de ${tVolta(s.melhorMs)} em ${pista || "pista sem nome"} (${diaSemana(s.data)} ${dPT(s.data)} ${(s.hora || "").slice(0, 5)})`,
+      porque: `${Math.round((1 - s.melhorMs / med) * 100)} % mais rápida do que o normal (${tVolta(med)}); esta sessão não tem as voltas em detalhe`, botao: "Ignorar este tempo" });
+    for (const s of daPista) for (const v of s.voltas || []) {
+      if (v.tipo === "completa" && v.ms < med * 0.8) out.push({ tipo: "volta", s, n: v.n,
+        texto: `Volta ${v.n} de ${tVolta(v.ms)} em ${pista || "pista sem nome"} (${diaSemana(s.data)} ${dPT(s.data)} ${(s.hora || "").slice(0, 5)})`,
+        porque: `${Math.round((1 - v.ms / med) * 100)} % mais rápida do que o normal (${tVolta(med)})` });
+    }
+    const vels = daPista.map((s) => s.velMax).filter(Boolean), mv = mediana(vels);
+    if (mv && vels.length >= 5) for (const s of daPista) if (s.velMax > mv * 1.25) out.push({ tipo: "campo", campo: "velMax", s,
+      texto: `Velocidade máxima de ${s.velMax} km/h (${diaSemana(s.data)} ${dPT(s.data)} ${(s.hora || "").slice(0, 5)})`,
+      porque: `o normal nesta pista é ${Math.round(mv)} km/h; deve ser um pico do GPS`, botao: "Ignorar este valor" });
+  }
+  // Datas impossíveis: no futuro ou anos antes de todas as outras (relógio do aparelho desacertado).
+  const datas = ss.map((s) => s.data).filter(Boolean), medData = mediana(datas.map((d) => +new Date(d)));
+  for (const s of ss) {
+    const t = +new Date(s.data);
+    if (s.data > hoje() || (medData && Math.abs(t - medData) > 3 * 365 * 864e5))
+      out.push({ tipo: "sessao", s, texto: `Sessão com data ${dPT(s.data)} ${(s.hora || "").slice(0, 5)} (${s.nVoltas} voltas, ${esc(s.ficheiro || "")})`,
+        porque: s.data > hoje() ? "a data está no futuro" : "a data está anos longe das outras sessões" });
+  }
+  for (const s of ss) if ((s.nVoltas || 0) < MIN_VOLTAS && !out.some((o) => o.s === s))
+    out.push({ tipo: "sessao", s, texto: `Sessão de ${dPT(s.data)} ${(s.hora || "").slice(0, 5)} com ${s.nVoltas || 0} voltas`, porque: "só saída e entrada da box" });
+  return out;
+}
+
+async function removerVoltas(lista) {
+  const porSessao = new Map();
+  for (const [s, n] of lista) porSessao.set(s, [...(porSessao.get(s) || s.voltasRemovidas || []), n]);
+  await db.emLote([...porSessao].map(([s, ns]) => ["gravar", "sessoes", s.id, { voltasRemovidas: [...new Set(ns)].sort((a, b) => a - b) }]));
+}
+async function reporVolta(s, n) {
+  await db.gravar("sessoes", s.id, { voltasRemovidas: (s.voltasRemovidas || []).filter((x) => x !== n) });
+}
+/** Apaga sessões (e a telemetria) e regista o ficheiro para não voltar ao reimportar. */
+async function apagarSessoes(lista) {
+  const k = E.karts.find((x) => x.id === kartId);
+  const ops = lista.flatMap((s) => [["apagar", "sessoes", s.id], ["apagar", "telemetria", s.id]]);
+  const ficheiros = lista.map((s) => s.ficheiro).filter(Boolean);
+  if (k && ficheiros.length) ops.push(["gravar", "karts", k.id, { ficheirosApagados: [...new Set([...(k.ficheirosApagados || []), ...ficheiros])] }]);
+  await db.emLote(ops);
+}
+
+vistas.dados = (el) => {
+  if (!kartId) return semKart(el);
+  const k = E.karts.find((x) => x.id === kartId);
+  const sug = sugestoesLimpeza();
+  const ss = doKart(E.sessoes).sort((a, b) => (b.data || "").localeCompare(a.data || "") || (b.hora || "").localeCompare(a.hora || ""));
+  const removidas = ss.flatMap((s) => (s.voltas || []).filter((v) => v.tipo === "removida").map((v) => ({ s, v })));
+  const quando = (s) => `${diaSemana(s.data)} ${dPT(s.data)} ${(s.hora || "").slice(0, 5)}`;
+  const ignorados = ss.flatMap((s) => (s.ignorar || []).filter((c) => (c === "velMax" ? s.velMaxOriginal : s.melhorOriginal) != null).map((c) => ({ s, c })));
+  el.innerHTML = `<div class="head"><h2>Limpar dados</h2><span class="spacer"></span><button class="ghost" id="voltarSess">Voltar às sessões</button></div>
+    <div class="card"><h3>Sugestões</h3>
+      ${sug.length ? `<p class="muted" style="margin-top:0">Dados que parecem impossíveis face ao normal registado neste kart. Revê antes de remover.</p>
+      <div class="sug">${sug.map((o, i) => `<div class="sug-item"><div><div>${esc(o.texto)}</div><div class="muted" style="font-size:13px">${esc(o.porque)}</div></div>
+        <button class="ghost" data-sug="${i}">${o.botao || (o.tipo === "volta" ? "Remover volta" : "Apagar sessão")}</button></div>`).join("")}</div>
+      ${sug.length > 1 ? '<div class="row" style="margin-top:10px"><button class="link danger" id="sugTodas">Aplicar todas as sugestões</button></div>' : ""}`
+      : '<p class="muted" style="margin:0">Nada de estranho: não encontrei voltas nem sessões impossíveis.</p>'}
+    </div>
+    ${ignorados.length ? `<div class="card"><h3>Valores ignorados</h3><div class="sug">${ignorados.map(({ s, c }, i) => `<div class="sug-item"><div>${c === "velMax" ? `Velocidade máxima ${s.velMaxOriginal} km/h` : `Melhor volta ${tVolta(s.melhorOriginal)}`} · ${esc(s.pista || "")} · ${quando(s)}</div>
+      <button class="ghost" data-desig="${i}">Repor</button></div>`).join("")}</div></div>` : ""}
+    ${removidas.length ? `<div class="card"><h3>Voltas removidas</h3><div class="sug">${removidas.map(({ s, v }, i) => `<div class="sug-item"><div>Volta ${v.n} · ${tVolta(v.ms)} · ${esc(s.pista || "")} · ${quando(s)}</div>
+      <button class="ghost" data-repor-i="${i}">Repor</button></div>`).join("")}</div></div>` : ""}
+    <div class="card"><h3>Sessões</h3>
+      <p class="muted" style="margin-top:0">Escolhe as sessões a apagar. A telemetria vai junto e a sessão não volta ao reimportar os ficheiros. Para tirar só uma volta, abre a sessão e carrega em "remover" ao lado da volta.</p>
+      <div class="tbl scroll" style="max-height:420px"><table><thead><tr><th style="width:32px"><input type="checkbox" id="selTodas" style="width:auto" aria-label="Escolher todas"></th><th>Dia</th><th class="hide-m">Pista</th><th class="n">Voltas</th><th class="n">Melhor</th></tr></thead><tbody>
+      ${ss.map((s) => `<tr><td><input type="checkbox" data-sel="${s.id}" style="width:auto" aria-label="Escolher sessão"></td><td>${quando(s)}</td><td class="hide-m">${esc(s.pista || "")}</td><td class="n">${s.nVoltas || 0}</td><td class="n">${tVolta(s.melhorMs)}</td></tr>`).join("")}
+      </tbody></table></div>
+      <div class="row" style="margin-top:10px"><button class="primary danger-bg" id="apagarSel" disabled>Apagar selecionadas</button></div>
+    </div>
+    ${k?.ficheirosApagados?.length ? `<div class="card"><h3>Ficheiros ignorados ao importar</h3><p class="muted" style="margin-top:0">${k.ficheirosApagados.length} sessões apagadas por ti não voltam ao reimportar: ${esc(k.ficheirosApagados.slice(0, 12).join(", "))}${k.ficheirosApagados.length > 12 ? "…" : ""}</p>
+      <button class="link" id="limparIgnorados">Voltar a aceitar estes ficheiros</button></div>` : ""}`;
+  $("#voltarSess").onclick = () => mostrar("sessoes");
+  const aplicar = async (lista) => {
+    const voltas = lista.filter((o) => o.tipo === "volta").map((o) => [o.s, o.n]);
+    const sess = [...new Set(lista.filter((o) => o.tipo === "sessao").map((o) => o.s))];
+    const campos = new Map();
+    for (const o of lista.filter((o) => o.tipo === "campo" && !sess.includes(o.s))) campos.set(o.s, [...(campos.get(o.s) || o.s.ignorar || []), o.campo]);
+    if (campos.size) await db.emLote([...campos].map(([s, c]) => ["gravar", "sessoes", s.id, { ignorar: [...new Set(c)] }]));
+    if (voltas.length) await removerVoltas(voltas.filter(([s]) => !sess.includes(s)));
+    if (sess.length) await apagarSessoes(sess);
+  };
+  el.querySelectorAll("[data-sug]").forEach((b) => (b.onclick = async () => {
+    const o = sug[Number(b.dataset.sug)];
+    if (o.tipo === "sessao" && !confirm(`Apagar esta sessão? ${o.texto}`)) return;
+    b.disabled = true; await aplicar([o]);
+  }));
+  if ($("#sugTodas")) $("#sugTodas").onclick = async () => {
+    const nv = sug.filter((o) => o.tipo === "volta").length, nc = sug.filter((o) => o.tipo === "campo").length, ns = sug.length - nv - nc;
+    if (!confirm([nv && `remover ${nv} voltas`, nc && `ignorar ${nc} valores`, ns && `apagar ${ns} sessões`].filter(Boolean).join(", ").replace(/^./, (c) => c.toUpperCase()) + "?")) return;
+    await aplicar(sug);
+  };
+  el.querySelectorAll("[data-desig]").forEach((b) => (b.onclick = () => { const { s, c } = ignorados[Number(b.dataset.desig)]; db.gravar("sessoes", s.id, { ignorar: s.ignorar.filter((x) => x !== c) }); }));
+  el.querySelectorAll("[data-repor-i]").forEach((b) => (b.onclick = () => { const { s, v } = removidas[Number(b.dataset.reporI)]; reporVolta(s, v.n); }));
+  const caixas = [...el.querySelectorAll("[data-sel]")], botao = $("#apagarSel");
+  const atual = () => { const n = caixas.filter((c) => c.checked).length; botao.disabled = !n; botao.textContent = n ? `Apagar ${n} ${n === 1 ? "sessão" : "sessões"}` : "Apagar selecionadas"; };
+  caixas.forEach((c) => (c.onchange = atual));
+  $("#selTodas").onchange = (e) => { caixas.forEach((c) => (c.checked = e.target.checked)); atual(); };
+  botao.onclick = async () => {
+    const lista = caixas.filter((c) => c.checked).map((c) => ss.find((s) => s.id === c.dataset.sel));
+    if (!confirm(`Apagar ${lista.length} ${lista.length === 1 ? "sessão" : "sessões"} e a telemetria? Não dá para desfazer (mas podes voltar a importar se aceitares os ficheiros outra vez).`)) return;
+    await apagarSessoes(lista);
+  };
+  if ($("#limparIgnorados")) $("#limparIgnorados").onclick = () => db.gravar("karts", k.id, { ficheirosApagados: [] });
 };
 
 /* ---------------------------------------------------------------- importar */
@@ -906,8 +1040,9 @@ async function importar(ficheiros, input) {
     // Sessões com 1 ou 2 voltas (só saída/entrada da box) não interessam: descartam-se.
     const curtas = doKart(E.sessoes).filter((s) => (s.nVoltas || 0) < MIN_VOLTAS);
     for (const s of curtas) ops.push(["apagar", "sessoes", s.id], ["apagar", "telemetria", s.id]);
+    const apagados = new Set(E.karts.find((k) => k.id === kartId)?.ficheirosApagados || []);
     for (const s of r.sessoes) {
-      if ((s.nVoltas || 0) < MIN_VOLTAS) continue;
+      if ((s.nVoltas || 0) < MIN_VOLTAS || apagados.has(s.id)) continue;
       const id = `${kartId}_${s.id}`;
       const ant = existentes.get(id);
       const tel = r.telemetria?.[s.id];
