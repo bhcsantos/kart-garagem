@@ -502,17 +502,17 @@ async function mostrarTelemetria(s, voltaSel, melhor) {
   const va = voltas.find((v) => v.n === telemEscolha.volta) || voltas[0];
   if (!va) { caixa.innerHTML = '<div class="muted">A telemetria não tem voltas.</div>'; return; }
   const A = cortarVolta(T, va);
-  let B = null, nomeB = "";
+  let B = null, nomeB = "", tempoB = null;
   const ext = externas.find((e) => e.chave === telemEscolha.comp);
   if (ext) {
     let TB = null;
     try { TB = await obterTelemetria(ext.sess.id); } catch (e) { console.error(e); }
     if (caixa !== $("#telem")) return;
     const v = TB?.voltas.find((x) => x.n === ext.sess.melhorVolta);
-    if (v) { B = cortarVolta(TB, v, T); nomeB = `${ext.rotulo} · ${tVolta(v.ms)}`; }
+    if (v) { B = cortarVolta(TB, v, T); nomeB = ext.rotulo; tempoB = v.ms; }
   } else {
     const vb = voltas.find((v) => String(v.n) === telemEscolha.comp && v !== va);
-    if (vb) { B = cortarVolta(T, vb); nomeB = `Volta ${vb.n}`; }
+    if (vb) { B = cortarVolta(T, vb); nomeB = `Volta ${vb.n}`; tempoB = vb.ms; }
   }
   // Gráficos desenhados à largura real (texto legível no telemóvel).
   caixa.innerHTML = `
@@ -529,8 +529,14 @@ async function mostrarTelemetria(s, voltaSel, melhor) {
     </div>
     <div class="telem-grid">
       <div class="telem-mapa"><div class="telem-fixo">
-        <div class="telem-leg"><span class="l-a"></span>Volta ${va.n} · ${tVolta(va.ms)}${B ? `<span class="l-b"></span>${esc(nomeB)}` : ""}</div>
-        <div id="telLeitura" class="telem-leitura muted">Toca ou passa o rato pelos gráficos.</div>
+        <table class="leit" id="telLeitura">
+          <thead><tr><th data-k="d">—</th><th>km/h</th><th>rpm</th><th>g lat.</th><th>°/s</th></tr></thead>
+          <tbody>
+            <tr class="la"><td><span class="sw"></span><b>Volta ${va.n}</b><small>${tVolta(va.ms)}</small></td><td data-k="vel">—</td><td data-k="rpm">—</td><td data-k="ay">—</td><td data-k="gz">—</td></tr>
+            ${B ? `<tr class="lb"><td><span class="sw"></span><b>${esc(nomeB)}</b><small>${tVolta(tempoB)}</small></td><td data-k="vel">—</td><td data-k="rpm">—</td><td data-k="ay">—</td><td data-k="gz">—</td></tr>` : ""}
+          </tbody>
+        </table>
+        <div class="leit-dif" id="telDif">${B ? "Toca nos gráficos para comparar as duas voltas nesse ponto." : "Toca nos gráficos para ver os valores nesse ponto."}</div>
         ${mapaVolta(A, B)}
       </div></div>
       <div class="telem-graf" id="telGraf"></div>
@@ -549,7 +555,7 @@ async function mostrarTelemetria(s, voltaSel, melhor) {
   $("#telVolta").onchange = (e) => { telemEscolha.volta = Number(e.target.value); if (telemEscolha.comp === String(telemEscolha.volta)) telemEscolha.comp = null; mostrarTelemetria(s, null, melhor); };
   $("#telComp").onchange = (e) => { telemEscolha.comp = e.target.value || null; mostrarTelemetria(s, null, melhor); };
   caixa.querySelectorAll(".comp-chips button[data-comp]").forEach((b) => (b.onclick = () => { telemEscolha.comp = b.dataset.comp || null; mostrarTelemetria(s, null, melhor); }));
-  ligarCursor(caixa, A, B);
+  ligarCursor(caixa, A, B, `Volta ${va.n}`, nomeB);
 }
 
 const TG = { W: 640, H: 120, l: 44, r: 6, t: 18, b: 8 };
@@ -646,7 +652,7 @@ function diagramaGG(A, B) {
     </svg></div>`;
 }
 
-function ligarCursor(caixa, A, B) {
+function ligarCursor(caixa, A, B, rotA = "", rotB = "") {
   const graf = caixa.querySelector("#telGraf"), leitura = caixa.querySelector("#telLeitura");
   const { X, Y } = window.__mapa;
   const D = eixoDist(A, B), { W, l, r } = TG;
@@ -663,14 +669,28 @@ function ligarCursor(caixa, A, B) {
     if (gg) { const S = 220, c = S / 2, m = Math.max(1.5, ...A.map((q) => Math.hypot(q.ax, q.ay)).filter(isFinite)) * 1.05, k = (c - 14) / m;
       gg.setAttribute("cx", c + p.ay * k); gg.setAttribute("cy", c - p.ax * k); }
     const dec = (v, n) => v.toLocaleString("pt-PT", { minimumFractionDigits: n, maximumFractionDigits: n });
-    let txt = `${Math.round(p.d)} m · ${p.vel.toFixed(0)} km/h · ${p.rpm.toLocaleString("pt-PT")} rpm · ${dec(Math.abs(p.ay), 1)} g lateral${isFinite(p.gz) ? ` · ${Math.round(Math.abs(p.gz))} °/s` : ""}`;
+    const encher = (linha, q) => {
+      if (!linha) return;
+      const set = (k, v) => { const c = linha.querySelector(`[data-k="${k}"]`); if (c) c.textContent = v; };
+      set("vel", Math.round(q.vel)); set("rpm", q.rpm.toLocaleString("pt-PT")); set("ay", dec(Math.abs(q.ay), 1));
+      set("gz", isFinite(q.gz) ? Math.round(Math.abs(q.gz)) : "—");
+    };
+    leitura.querySelector('[data-k="d"]').textContent = `${Math.round(p.d)} m`;
+    encher(leitura.querySelector(".la"), p);
     if (B) {
       const q = B[naDist(B, d * escala)];
       curB.setAttribute("cx", X(q)); curB.setAttribute("cy", Y(q));
+      encher(leitura.querySelector(".lb"), q);
+      // Realça o valor maior de cada coluna (velocidade e rotações).
+      for (const k of ["vel", "rpm"]) {
+        const a = leitura.querySelector(`.la [data-k="${k}"]`), b = leitura.querySelector(`.lb [data-k="${k}"]`);
+        a.classList.toggle("mais", p[k] > q[k]); b.classList.toggle("mais", q[k] > p[k]);
+      }
       const dt = p.t - tempoNaDist(B, d * escala);
-      txt += ` · a outra: ${q.vel.toFixed(0)} km/h · ${dt >= 0 ? "+" : "−"}${dec(Math.abs(dt), 2)} s`;
-    }
-    leitura.textContent = txt;
+      const dif = caixa.querySelector("#telDif");
+      dif.innerHTML = Math.abs(dt) < 0.005 ? "Neste ponto as duas voltas vão empatadas."
+        : `Neste ponto a <b class="ta">${esc(rotA)}</b> vai <b class="${dt > 0 ? "pior" : "melhor"}">${dec(Math.abs(dt), 2)} s ${dt > 0 ? "atrás" : "à frente"}</b> da ${esc(rotB.replace(/^Melhor/, "melhor"))}.`;
+    } else caixa.querySelector("#telDif").textContent = "";
   };
   graf.addEventListener("pointermove", mover);
   graf.addEventListener("pointerdown", mover);
