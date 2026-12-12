@@ -2,7 +2,7 @@
 // users/{uid}/... e funcionam offline (sobem quando houver rede).
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
-  getAuth, onAuthStateChanged, GoogleAuthProvider, signInWithPopup,
+  getAuth, onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult,
   signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
@@ -17,7 +17,14 @@ const db = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
 
 export const COLECOES = ["karts", "sessoes", "contadores", "tarefas", "manutencoes", "despesas"];
 
-export const entrarGoogle = () => signInWithPopup(auth, new GoogleAuthProvider());
+// Janela (popup) primeiro; se o browser a bloquear, entra pela página da Google e volta.
+getRedirectResult(auth).catch((e) => console.warn("Entrada por redireção:", e.code));
+export const entrarGoogle = () => signInWithPopup(auth, new GoogleAuthProvider()).catch((e) => {
+  if (e.code === "auth/popup-blocked" || e.code === "auth/operation-not-supported-in-this-environment") {
+    return signInWithRedirect(auth, new GoogleAuthProvider());
+  }
+  throw e;
+});
 export const entrarEmail = (e, p) => signInWithEmailAndPassword(auth, e, p);
 export const criarConta = (e, p) => createUserWithEmailAndPassword(auth, e, p);
 export const recuperar = (e) => sendPasswordResetEmail(auth, e);

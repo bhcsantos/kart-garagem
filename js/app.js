@@ -253,13 +253,19 @@ function tabelaSessoes(lista) {
 vistas.sessoes = (el) => {
   if (!kartId) return semKart(el);
   const todas = ordenarSessoes(doKart(E.sessoes));
+  const curtas = todas.filter((s) => (s.nVoltas || 0) < MIN_VOLTAS);
   const soCronometradas = guardado("soCron", "1") !== "0";
   const lista = soCronometradas ? todas.filter((s) => s.melhorMs) : todas;
   if (!sessaoSel || !lista.find((s) => s.id === sessaoSel)) sessaoSel = lista[0]?.id || null;
   el.innerHTML = `<div class="head"><h2>Sessões</h2><span class="spacer"></span>
+      ${curtas.length ? `<button class="ghost" id="removerCurtas">Remover ${curtas.length} sessões curtas (até 2 voltas)</button>` : ""}
       <label class="row" style="margin:0;gap:6px"><input type="checkbox" id="soCron" style="width:auto" ${soCronometradas ? "checked" : ""}> só com voltas cronometradas</label></div>
     <div class="split"><div class="card scroll" id="sessLista">${tabelaSessoes(lista)}</div><div class="card" id="sessDetalhe"></div></div>`;
   $("#soCron").onchange = (e) => { guardar("soCron", e.target.checked ? "1" : "0"); desenhar(); };
+  if (curtas.length) $("#removerCurtas").onclick = async () => {
+    if (!confirm(`Remover ${curtas.length} sessões com até 2 voltas? As horas do motor não mudam (vêm dos contadores).`)) return;
+    await db.emLote(curtas.map((s) => ["apagar", "sessoes", s.id]));
+  };
   el.querySelectorAll("#sessLista [data-sid]").forEach((r) => (r.onclick = () => {
     sessaoSel = r.dataset.sid;
     el.querySelectorAll("#sessLista tr").forEach((x) => x.classList.toggle("sel", x === r));
