@@ -1,5 +1,5 @@
 // Service worker simples: rede primeiro, cache como reserva (para abrir sem rede na pista).
-const CACHE = "kart-garagem-v14";
+const CACHE = "kart-garagem-v15";
 const BASE = ["./", "index.html", "css/style.css", "js/app.js", "js/config.js", "js/db.js", "js/db-local.js","js/xrk.js", "js/manutencao.js", "icon.svg", "manifest.webmanifest"];
 
 self.addEventListener("install", (e) => {

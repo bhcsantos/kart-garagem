@@ -21,7 +21,8 @@ const agora = () => new Date().toISOString().slice(0, 19);
 const num = (v) => (v === undefined || v === null || v === "" ? null : Number(v));
 const corPct = (p) => (p >= 100 ? "var(--bad)" : p >= 85 ? "var(--warn)" : "var(--ok)");
 const ESTADO = { ok: "OK", aviso: "Em breve", vencida: "Vencida" };
-const faltaTxt = (r) => (!r ? "—" : r.valor < 0 ? `passou ${Math.abs(r.valor)} ${r.unidade}` : `faltam ${r.valor} ${r.unidade}`);
+const n1 = (v) => Number(v).toLocaleString("pt-PT", { maximumFractionDigits: 1 });
+const faltaTxt = (r) => (!r ? "—" : r.valor < 0 ? `atrasada ${n1(Math.abs(r.valor))} ${r.unidade}` : `faltam ${n1(r.valor)} ${r.unidade}`);
 const CATEGORIAS = ["Pneus", "Combustível/óleo", "Peças", "Motor (oficina)", "Pista/treinos", "Inscrições", "Transporte", "Outros"];
 const guardado = (k, def) => { try { return localStorage.getItem(k) ?? def; } catch { return def; } };
 const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
@@ -260,7 +261,7 @@ vistas.painel = (el) => {
     <div class="card"><h3>Alertas de manutenção</h3>${alertas.length ? alertas.map((t) => `
       <div class="alert ${t.estado}"><span class="pill ${t.estado}">${ESTADO[t.estado]}</span>
         <div class="txt"><strong>${esc(t.nome)}</strong> <span class="muted">${esc(t.componente || "")}</span><br>
-        <span class="muted">${faltaTxt(t.falta)} · ${t.pct}% do intervalo</span></div>
+        <span class="muted">${faltaTxt(t.falta)} · ${Math.round(t.pct)} % do intervalo</span></div>
         <button class="ghost" data-feito="${t.id}">Feito</button></div>`).join("")
       : `<div class="muted">Tudo em dia.${tarefas[0] ? " Próxima: " + esc(tarefas[0].nome) + " (" + faltaTxt(tarefas[0].falta) + ")" : ""}</div>`}
     </div>
@@ -512,7 +513,7 @@ vistas.manutencao = (el) => {
   const registo = doKart(E.manutencoes).sort((a, b) => b.data.localeCompare(a.data));
   const kart = E.karts.find((k) => k.id === kartId);
   const verif = VERIFICACOES_SESSAO[kart?.plano];
-  const intervalo = (t) => [t.intervaloHoras && t.intervaloHoras + " h", t.intervaloKm && t.intervaloKm + " km", t.intervaloDias && t.intervaloDias + " dias"].filter(Boolean).join(" / ");
+  const intervalo = (t) => [t.intervaloHoras && n1(t.intervaloHoras) + " h", t.intervaloKm && n1(t.intervaloKm) + " km", t.intervaloDias && t.intervaloDias + " dias"].filter(Boolean).join(" ou ");
   el.innerHTML = `<div class="head"><h2>Manutenção</h2><span class="spacer"></span>
       <select id="plano"><option value="">Aplicar plano…</option>
         ${Object.entries(PLANOS).map(([c, p]) => `<option value="${c}">${esc(p.nome)}</option>`).join("")}</select>
@@ -526,7 +527,7 @@ vistas.manutencao = (el) => {
       <div class="info"><div class="nome">${esc(t.nome)}</div>
         <div class="sub">${esc(t.componente || "")}${t.componente && ajudaDe(t) ? " · " : ""}${ajudaDe(t) ? `<a href="ajuda-manutencao.html#${ajudaDe(t)}" target="_blank">como fazer</a>` : ""}</div></div>
       <div class="prog"><div class="meter"><div style="width:${Math.min(t.pct, 100)}%;background:${corPct(t.pct)}"></div></div>
-        <div class="sub">${t.usadoHoras} h · ${t.usadoKm} km de ${intervalo(t) || "—"} · <strong>${t.pct}%</strong><br>desde ${dPT(t.ultData)}${t.ultSegundos == null ? " · à espera da 1.ª leitura" : ""}</div></div>
+        <div class="sub">Fazer a cada ${intervalo(t) || "—"} · já vai em <strong>${Math.round(t.pct)} %</strong><br>Desde ${dPT(t.ultData)}: ${n1(t.usadoHoras)} h de motor (${n1(t.usadoKm)} km)${t.ultSegundos == null ? " · à espera da 1.ª leitura" : ""}</div></div>
       <div class="falta">${faltaTxt(t.falta)}</div>
       <div class="btns"><button class="ghost" data-feito="${t.id}">Feito</button><button class="link" data-editar="${t.id}">editar</button></div>
     </div>`).join("") || '<div class="empty">Sem tarefas.</div>'}
