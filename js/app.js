@@ -528,13 +528,17 @@ async function mostrarTelemetria(s, voltaSel, melhor) {
             ${voltas.filter((v) => v !== va).map((v) => `<option value="${v.n}" ${String(v.n) === telemEscolha.comp ? "selected" : ""}>${nome(v)}</option>`).join("")}</select>
         </div></div>
     </div>
-    <div class="telem-leg"><span class="l-a"></span>Volta ${va.n} · ${tVolta(va.ms)}${B ? `<span class="l-b"></span>${esc(nomeB)}` : ""}</div>
-    <div id="telLeitura" class="telem-leitura muted">Passa o dedo ou o rato pelos gráficos.</div>
     <div class="telem-grid">
-      <div class="telem-mapa">${mapaVolta(A, B)}${diagramaGG(A, B)}</div>
+      <div class="telem-mapa"><div class="telem-fixo">
+        <div class="telem-leg"><span class="l-a"></span>Volta ${va.n} · ${tVolta(va.ms)}${B ? `<span class="l-b"></span>${esc(nomeB)}` : ""}</div>
+        <div id="telLeitura" class="telem-leitura muted">Toca ou passa o rato pelos gráficos.</div>
+        ${mapaVolta(A, B)}
+      </div></div>
       <div class="telem-graf" id="telGraf"></div>
     </div>
     <div class="hint">Gráficos ao longo da distância da volta. Velocidade e traçado pelo GPS (10 vezes por segundo); as forças G vêm do acelerómetro do aparelho.${B ? " A diferença de tempo fica acima de zero quando a volta escolhida vai mais lenta do que a de comparação." : ""}</div>`;
+  const barra = document.querySelector(".topbar");
+  if (barra) document.documentElement.style.setProperty("--topo", barra.offsetHeight + "px");
   const graf = $("#telGraf");
   TG.W = Math.max(280, Math.round(graf.clientWidth || 640));
   graf.innerHTML = grafTelem("Velocidade", "km/h", A, B, (p) => p.vel) + grafTelem("Rotações", "rpm", A, B, (p) => p.rpm)
@@ -542,7 +546,7 @@ async function mostrarTelemetria(s, voltaSel, melhor) {
     + (T.gz ? grafTelem("Rotação do kart em curva", "°/s", A, B, (p) => p.gz, true) : "")
     + (T.t1 ? grafTelem("Temperatura 1", "°C", A, B, (p) => p.t1) : "") + (T.t2 ? grafTelem("Temperatura 2", "°C", A, B, (p) => p.t2) : "")
     + (T.alt ? grafTelem("Altitude (GPS, aproximada)", "m", A, B, (p) => p.alt) : "")
-    + (B ? grafDelta(A, B) : "");
+    + (B ? grafDelta(A, B) : "") + diagramaGG(A, B);
   $("#telVolta").onchange = (e) => { telemEscolha.volta = Number(e.target.value); if (telemEscolha.comp === String(telemEscolha.volta)) telemEscolha.comp = null; mostrarTelemetria(s, null, melhor); };
   $("#telComp").onchange = (e) => { telemEscolha.comp = e.target.value || null; mostrarTelemetria(s, null, melhor); };
   caixa.querySelectorAll(".comp-chips button[data-comp]").forEach((b) => (b.onclick = () => { telemEscolha.comp = b.dataset.comp || null; mostrarTelemetria(s, null, melhor); }));

@@ -224,17 +224,27 @@ dialog h2 { margin-bottom: 4px; }
 .telem-leg { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; margin: 4px 0 8px; }
 .telem-leg .l-a, .telem-leg .l-b { display: inline-block; width: 18px; height: 3px; border-radius: 2px; background: var(--accent); margin-left: 4px; }
 .telem-leg .l-b { background: var(--comp); margin-left: 12px; }
-.telem-grid { display: grid; grid-template-columns: minmax(200px, 300px) 1fr; gap: 12px; align-items: start; }
+.telem-grid { display: grid; grid-template-columns: minmax(180px, 250px) 1fr; gap: 12px; align-items: start; }
 .telem-graf { touch-action: pan-y; cursor: crosshair; min-width: 0; }
 .telem-graf svg.tg { display: block; margin-bottom: 4px; }
 .tg text { font-size: 10px; fill: var(--muted); }
 .tg .tg-tit { font-size: 11px; font-weight: 600; fill: var(--ink); }
 .telem-escala { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); margin-top: 4px; }
 .telem-escala .barra-vel { flex: 1; height: 6px; border-radius: 3px; background: linear-gradient(90deg, hsl(0,75%,48%), hsl(65,75%,48%), hsl(130,75%,48%)); }
-@media (max-width: 1100px) { .telem-grid { grid-template-columns: 1fr; } .telem-mapa { max-width: 300px; margin: 0 auto; width: 100%; } }
-.gg { margin-top: 14px; max-width: 240px; }
+.telem-mapa { position: sticky; top: var(--topo, 64px); z-index: 2; background: var(--panel); align-self: start; }
+.telem-fixo { padding: 6px 0 8px; }
+.telem-fixo .telem-leitura { margin: 0 0 4px; }
+@media (max-width: 1100px) {
+  .telem-grid { display: block; }
+  .telem-fixo { border-bottom: 1px solid var(--line); margin: 0 -2px 10px; }
+  .telem-fixo > svg { display: block; height: 25vh; max-height: 220px; width: 100%; }
+  .telem-fixo .telem-leg { margin: 0 0 2px; font-size: 12px; }
+  .telem-fixo .telem-leitura { font-size: 12px; }
+  .telem-fixo .telem-escala { font-size: 11px; }
+  .telem-fixo .telem-escala { max-width: 300px; margin: 2px auto 0; }
+}
+.gg { margin: 14px auto 0; max-width: 260px; }
 .tg-tit-html { font-size: 11px; font-weight: 600; margin-bottom: 2px; }
-@media (max-width: 1100px) { .gg { margin: 14px auto 0; } }
 
 /* ---------- limpar dados ---------- */
 .sug { display: grid; gap: 8px; }
