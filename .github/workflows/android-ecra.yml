@@ -42,7 +42,7 @@ jobs:
           curl -s localhost:9222/json | tee paginas.json
           node .github/ver-app.mjs
           sleep 3; adb exec-out screencap -p > partilha.png # janela de partilha do Android
-          adb shell ls "/sdcard/Pictures/Kart\ Garage"
+          adb shell ls "/sdcard/Pictures/Kart\ EncheMais"
       - if: always()
         run: timeout 15 $ANDROID_HOME/platform-tools/adb logcat -d | grep -E "AndroidRuntime|kartgarage|chromium" | tail -80 || true
       - if: always()
