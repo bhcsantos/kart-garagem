@@ -28,17 +28,16 @@ class Descarga(private val ctx: Context, private val pasta: File) : Closeable {
     fun correr(saltar: Set<String>, minVoltas: Int, estado: (String, Long, Long) -> Unit): Resultado {
         try {
             estado("À procura do WiFi do registador…", 0, 0)
-            val rede = pedirRede()
-            if (cancelado) throw IOException("Cancelado.")
-            estado("A ligar ao registador…", 0, 0)
-            // Só estas ligações usam o WiFi do registador; o resto da app continua nos dados móveis.
-            val r = Registador(
-                abrirTcp = { rede.socketFactory.createSocket().apply { connect(InetSocketAddress("10.0.0.1", 2000), 5000) } },
-                abrirUdp = { DatagramSocket().also { rede.bindSocket(it) } },
-            )
-            reg = r
-            if (cancelado) throw IOException("Cancelado.")
-            r.ligar()
+            // Se o telemóvel já está no WiFi do registador, usa essa ligação: pedir outra ao Android deitava-a abaixo.
+            val r = redesJaLigadas().firstNotNullOfOrNull { rede ->
+                estado("A ligar ao registador…", 0, 0)
+                try { ligarPor(rede, 3) } catch (e: IOException) { if (cancelado) throw e; null }
+            } ?: run {
+                if (cancelado) throw IOException("Cancelado.")
+                val rede = pedirRede()
+                estado("A ligar ao registador…", 0, 0)
+                ligarPor(rede, 5)
+            }
             estado("A ler contadores…", 0, 0)
             r.listar("0:/").firstOrNull { it.nome.equals("_odo_.bin", true) && it.tamanho in 1..300_000 }
                 ?.let { guardar("_odo_.bin", r.ler("0:/" + it.nome)) }
@@ -78,6 +77,28 @@ class Descarga(private val ctx: Context, private val pasta: File) : Closeable {
         } finally {
             largar()
         }
+    }
+
+    /** Só estas ligações usam o WiFi do registador; o resto da app continua nos dados móveis. */
+    private fun ligarPor(rede: Network, tentativas: Int): Registador {
+        val r = Registador(
+            abrirTcp = { rede.socketFactory.createSocket().apply { connect(InetSocketAddress("10.0.0.1", 2000), 5000) } },
+            abrirUdp = { DatagramSocket().also { rede.bindSocket(it) } },
+        )
+        reg = r
+        try {
+            if (cancelado) throw IOException("Cancelado.")
+            r.ligar(tentativas)
+            return r
+        } catch (e: IOException) { r.close(); throw e }
+    }
+
+    /** Redes WiFi já ligadas que podem ser a do registador: endereço 10.0.0.x e sem internet. */
+    @Suppress("DEPRECATION")
+    private fun redesJaLigadas() = cm.allNetworks.filter { n ->
+        val c = cm.getNetworkCapabilities(n)
+        c != null && c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && !c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
+            cm.getLinkProperties(n)?.linkAddresses.orEmpty().any { it.address.hostAddress.orEmpty().startsWith("10.0.0.") }
     }
 
     private fun guardar(nome: String, dados: ByteArray) {

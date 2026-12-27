@@ -58,7 +58,7 @@ db.aoMudarUtilizador(async (u) => {
   db.guardarPerfil({ nome: u.displayName || null, email: u.email || null, ultimoAcesso: agora() }).catch(() => {});
   pararEscuta = db.escutar((estado) => {
     E = estado; aplicarRemocoes(E.sessoes); resolverPistas(E.sessoes); desenhar();
-    if (nativo.disponivel() && !vistosGuardados) { vistosGuardados = true; enviarGuardados().catch(console.error); }
+    if (nativo.disponivel() && !vistosGuardados) { vistosGuardados = true; retomarEnvio(); }
     // Tempo na pista: só para sessões que ainda não o têm guardado.
     if (!aBuscarMeteo && E.sessoes.some((x) => !x.meteo)) {
       aBuscarMeteo = true;
@@ -68,7 +68,14 @@ db.aoMudarUtilizador(async (u) => {
 });
 ligarLogin();
 avisarVersao();
-document.addEventListener("visibilitychange", () => { if (!document.hidden) avisarVersao(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { avisarVersao(); retomarEnvio(); } });
+addEventListener("online", () => retomarEnvio());
+
+/** Envia o que ficou no telemóvel por falta de internet (por exemplo, enquanto estava no WiFi do registador). */
+async function retomarEnvio() {
+  if (!nativo.disponivel() || !E || !vistosGuardados) return;
+  try { const r = await enviarGuardados(); if (r?.novas.length) resumoDescarga(r); } catch (e) { console.error(e); }
+}
 
 /** Na app Android, avisa quando há um APK mais recente do que o instalado. "Agora não" cala só essa versão. */
 async function avisarVersao() {
@@ -1206,15 +1213,15 @@ function resumoDescarga({ novas, antes }) {
 /** Importa para a conta o que está guardado no telemóvel. Só apaga a cópia do telemóvel depois de gravado. */
 async function enviarGuardados() {
   if (aDescarregar) return;
-  const nomes = await nativo.guardados(), destino = guardado("nativoKart", "");
-  if (!nomes.length || !E.karts.some((k) => k.id === destino)) return;
   aDescarregar = true;
   try {
+    const nomes = await nativo.guardados(), destino = guardado("nativoKart", "");
+    if (!nomes.length || !E.karts.some((k) => k.id === destino)) return;
     const painel = $("#progresso"), txt = $("#progressoTxt");
     painel.hidden = false;
     txt.textContent = "À espera da internet…";
     if (db !== local && !(await nativo.haInternet())) {
-      txt.textContent = "Sem internet: ficou guardado no telemóvel e segue para a tua conta quando abrires a app com rede.";
+      txt.textContent = "Sem internet: ficou guardado no telemóvel. Se ainda estás no WiFi do registador, desliga-te dele; segue para a tua conta assim que houver rede.";
       return;
     }
     if (kartId !== destino) { kartId = destino; guardar("kart", kartId); desenhar(); }

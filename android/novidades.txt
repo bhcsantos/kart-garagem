@@ -1,1 +1,1 @@
-A descarga salta as saídas de 1 ou 2 voltas e mostra quantas sessões faltam.
+Se já estiveres ligado ao WiFi do registador, a app usa essa ligação em vez de a deitar abaixo.
