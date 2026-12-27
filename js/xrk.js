@@ -171,7 +171,8 @@ export async function importarFicheiros(ficheiros, progresso = () => {}) {
   const ids = new Set([...Object.keys(porId), ...Object.keys(resumo)]);
   const sessoes = [...ids].sort().map((id) => montarSessao(id, { ...porId[id], resumo: resumo[id] }));
   const telemetria = Object.fromEntries(Object.entries(porId).filter(([, v]) => v.sessao?.telemetria).map(([id, v]) => [id, v.sessao.telemetria]));
-  return { sessoes, contadores, telemetria };
+  const lidas = new Set(Object.keys(porId).filter((id) => porId[id].sessao)); // com o ficheiro de dados lido, não só o resumo
+  return { sessoes, contadores, telemetria, lidas };
 }
 
 /* ------------------------------------------------------------ telemetria */

@@ -1151,7 +1151,7 @@ async function descarregarRegistador() {
   barra.style.width = "0";
   parar.onclick = () => nativo.enviar("cancelar");
   // Não volta a descarregar o que a conta já tem completo, o que foi apagado aqui, nem o que já foi visto.
-  const feitas = doKart(E.sessoes).filter((s) => s.temDados && (s.telemVer || 0) >= TELEM_VER).map((s) => s.ficheiro || s.id.slice(kartId.length + 1));
+  const feitas = doKart(E.sessoes).filter((s) => (s.telemVer || 0) >= TELEM_VER).map((s) => s.ficheiro || s.id.slice(kartId.length + 1));
   const apagadas = E.karts.find((k) => k.id === kartId)?.ficheirosApagados || [];
   let fim = null, erro = "";
   try {
@@ -1260,10 +1260,10 @@ async function importar(ficheiros, input) {
       const id = `${kartId}_${s.id}`;
       const ant = existentes.get(id);
       const tel = r.telemetria?.[s.id];
-      if (ant && (ant.temDados || !s.temDados) && (ant.latPista != null || s.latPista == null) && ((ant.telemVer || 0) >= TELEM_VER || !s.temDados)) continue;
+      if (ant && (ant.temDados || !s.temDados) && (ant.latPista != null || s.latPista == null) && ((ant.telemVer || 0) >= TELEM_VER || !r.lidas.has(s.id))) continue;
       const extra = {};
       if (!ant) novas.push({ ...s, ficheiro: s.id });
-      if (s.temDados) extra.telemVer = TELEM_VER; // mesmo sem GPS: já se leu tudo o que o ficheiro tem
+      if (r.lidas.has(s.id)) extra.telemVer = TELEM_VER; // mesmo sem voltas ou GPS: já se leu tudo o que o ficheiro tem
       if (tel) {
         const { resumo, ...doc } = tel;
         telem.push([id, doc]);
