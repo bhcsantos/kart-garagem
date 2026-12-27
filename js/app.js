@@ -2,6 +2,7 @@ import { configurado } from "./config.js";
 import { importarFicheiros, deB64 } from "./xrk.js";
 import * as meteo from "./meteo.js";
 import * as nativo from "./nativo.js";
+import { APK, versaoInstalada, ultimaVersao } from "./versao.js";
 import {
   CONTADOR_BASE, TAREFAS_EXEMPLO, PLANOS, VERIFICACOES_SESSAO, ultimasLeituras, leituraBase, tarefasComEstado, resumoCustos,
 } from "./manutencao.js";
@@ -66,6 +67,19 @@ db.aoMudarUtilizador(async (u) => {
   });
 });
 ligarLogin();
+avisarVersao();
+document.addEventListener("visibilitychange", () => { if (!document.hidden) avisarVersao(); });
+
+/** Na app Android, avisa quando há um APK mais recente do que o instalado. "Agora não" cala só essa versão. */
+async function avisarVersao() {
+  if (!nativo.disponivel()) return;
+  const v = await ultimaVersao(), el = $("#avisoApp");
+  if (!v || v.numero <= versaoInstalada() || Number(guardado("versaoIgnorada", 0)) >= v.numero) { el.hidden = true; return; }
+  el.innerHTML = `<div><strong>Há uma versão nova da app</strong><div class="muted">${v.notas ? esc(v.notas) : `Versão ${esc(v.nome)}.`} Instala por cima da atual: não perdes nada.</div></div>
+    <div class="row"><button class="ghost" id="versaoDepois">Agora não</button><a class="btn primary" href="${APK}">Descarregar</a></div>`;
+  el.hidden = false;
+  $("#versaoDepois").onclick = () => { guardar("versaoIgnorada", v.numero); el.hidden = true; };
+}
 
 function ligarLogin() {
   const f = $("#loginForm"), msg = $("#loginMsg");
@@ -931,9 +945,15 @@ vistas.conta = (el) => {
         <div class="row"><button class="ghost" id="editarKart">Editar</button><button class="link danger" id="apagarKart">Apagar kart e os seus dados</button></div>` : '<p class="muted">Nenhum.</p>'}</div>
       <div class="card"><h3>Os teus dados</h3><p class="muted">Exporta tudo num ficheiro JSON, ou apaga todos os dados guardados (a conta de login mantém-se).</p>
         <div class="row"><button class="ghost" id="irDados2">Limpar dados</button><button class="ghost" id="exportar">Exportar JSON</button><button class="link danger" id="apagarTudo">Apagar todos os dados</button></div></div>
+      <div class="card"><h3>App Android</h3><p class="muted" id="versaoApp">Descarrega as sessões diretamente do registador, por WiFi.</p>
+        <a class="btn ghost" href="app.html">${nativo.disponivel() ? "Ver versões" : "Instalar no telemóvel"}</a></div>
     </div>
     <p class="muted"><a href="ajuda.html">Ajuda</a> · <a href="privacidade.html">Privacidade</a></p>`;
   $("#sair").onclick = () => db.sair();
+  if (nativo.disponivel()) ultimaVersao().then((v) => {
+    const minha = versaoInstalada(), p = $("#versaoApp");
+    if (p && v) p.textContent = v.numero > minha ? `Há uma versão nova: ${v.nome}.` : `Tens a versão mais recente (${v.nome}).`;
+  });
   $("#irDados2").onclick = () => mostrar("dados");
   if (k) {
     $("#editarKart").onclick = () => dialogoKart(k);

@@ -6,10 +6,10 @@ const expression = `(async () => {
   const n = await import("./js/nativo.js");
   let ler = "sem resposta";
   try { await Promise.race([n.lerFicheiro("../x"), new Promise((_, f) => setTimeout(() => f(new Error("tempo")), 5000))]); ler = "LEU"; } catch (e) { ler = e.message; }
-  return { url: location.href, ponte: n.disponivel(), guardados: await n.guardados(), ler, botao: document.querySelector("#entrarGoogle")?.offsetParent !== null };
+  return { url: location.href, ponte: n.disponivel(), guardados: await n.guardados(), ler, versao: navigator.userAgent.match(/KartGarage\\/(\\d+)/)?.[1], botao: document.querySelector("#entrarGoogle")?.offsetParent !== null };
 })()`;
 ws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression, awaitPromise: true, returnByValue: true } }));
 const r = await new Promise((ok) => (ws.onmessage = (m) => ok(JSON.parse(m.data))));
 const v = r.result?.result?.value;
 console.log(JSON.stringify(v ?? r));
-process.exit(v?.ponte && Array.isArray(v.guardados) && v.ler !== "LEU" && v.ler !== "tempo" && v.botao ? 0 : 1);
+process.exit(v?.ponte && v.versao && Array.isArray(v.guardados) && v.ler !== "LEU" && v.ler !== "tempo" && v.botao ? 0 : 1);

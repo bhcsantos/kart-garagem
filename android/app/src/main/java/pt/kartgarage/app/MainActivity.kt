@@ -56,6 +56,8 @@ class MainActivity : ComponentActivity() {
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
         web.settings.allowFileAccess = false
+        // O site lê daqui a versão instalada, para avisar quando há uma mais recente.
+        web.settings.userAgentString += " KartGarage/" + packageManager.getPackageInfo(packageName, 0).longVersionCode
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
                 if (!req.isForMainFrame || (req.url.scheme == "https" && req.url.host == ANFITRIAO)) return false

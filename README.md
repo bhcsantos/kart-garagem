@@ -7,7 +7,8 @@ Multi-utilizador: cada piloto entra com a sua conta e guarda o histórico dos se
 - **Dados:** Firebase Authentication + Cloud Firestore (com cache offline).
 - **Android (`android/`):** app nativa pequena em Kotlin que abre o site e lhe dá uma ponte (`js/nativo.js`) para descarregar
   do registador por WiFi (só leitura) e entrar com a conta Google. Compila no GitHub Actions (`android.yml`);
-  `android-ecra.yml` abre-a num emulador.
+  `android-ecra.yml` abre-a num emulador. No `main`, cada alteração em `android/` publica uma versão com o APK;
+  o texto do aviso na app vem de `android/novidades.txt`.
 
 ## Estrutura
 

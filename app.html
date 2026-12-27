@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>App Android · Kart Garage</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="doc">
+<p><a href="./">← Voltar ao site</a></p>
+<h1>App Android</h1>
+<p>Descarrega as sessões diretamente do registador, por WiFi, e envia-as para a tua conta. Precisa de Android 10 ou mais recente.</p>
+<p><a class="btn primary" href="https://github.com/bhcsantos/kart-garagem/releases/latest/download/Kart-Garage.apk">Descarregar a app</a></p>
+<p class="muted" id="versao"></p>
+
+<h2>Instalar</h2>
+<ol>
+  <li>Abre esta página no telemóvel e carrega em <strong>Descarregar a app</strong>.</li>
+  <li>Abre o ficheiro <code>Kart-Garage.apk</code> quando acabar.</li>
+  <li>Se o Android pedir, autoriza o browser a instalar apps. Pode também avisar que a app não vem da Play Store.</li>
+  <li>Entra com a mesma conta do site.</li>
+</ol>
+
+<h2>Atualizar</h2>
+<p>Quando sai uma versão nova, a app avisa ao abrir. Descarrega e instala por cima da atual, sem a desinstalar. As melhorias do site aparecem na app sem instalares nada.</p>
+</div>
+<script type="module">
+import { ultimaVersao, versaoInstalada } from "./js/versao.js";
+const v = await ultimaVersao(), minha = versaoInstalada();
+if (v) document.querySelector("#versao").textContent =
+  `Versão ${v.nome} · ${new Date(v.data).toLocaleDateString("pt-PT")} · ${(v.bytes / 1e6).toLocaleString("pt-PT", { maximumFractionDigits: 1 })} MB`
+  + (minha ? ` · tens a 1.${minha}` : "");
+</script>
+</body>
+</html>

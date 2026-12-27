@@ -9,7 +9,8 @@
 - [x] Módulo só de leitura para o registador por WiFi, com testes contra um registador simulado.
 - [x] Descarregar, enviar para a conta, resumo no fim e retoma de descargas interrompidas.
 - [ ] Testar num telemóvel real: login Google e descarga do MyChron.
-- [ ] Decidir como distribuir o APK (página de versões do GitHub ou Google Play; a Play pede teste fechado).
+- [x] APK nas versões do GitHub, com página de instalação (`app.html`) e aviso de versão nova dentro da app.
+- [ ] Google Play (opcional; pede teste fechado).
 
 ## Funcionalidades
 - [ ] Partilha com família/equipa (modelo Master/membros com convites, como nos postos).

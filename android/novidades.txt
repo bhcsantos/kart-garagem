@@ -1,0 +1,1 @@
+A app passa a avisar quando há uma versão nova e reconhece o teu registador pelo número de série.

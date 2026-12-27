@@ -34,3 +34,21 @@ jobs:
         with:
           name: kart-garage-apk
           path: android/app/build/outputs/apk/release/*.apk
+  # Só o main publica, e só se o APK vier assinado com a chave fixa (senão o Android recusa a atualização).
+  publicar:
+    needs: compilar
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: kart-garage-apk, path: apk }
+      - run: |
+          mv apk/*.apk Kart-Garage.apk
+          $(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/apksigner verify --print-certs Kart-Garage.apk | tee cert.txt
+          grep -q ba6ad277394375b3841e07793bcb6ce2512a3d3f cert.txt
+          gh release create "app-v$GITHUB_RUN_NUMBER" Kart-Garage.apk --target "$GITHUB_SHA" --title "App Android 1.$GITHUB_RUN_NUMBER" --notes-file android/novidades.txt
