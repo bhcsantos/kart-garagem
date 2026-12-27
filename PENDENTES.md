@@ -8,7 +8,7 @@
 ## App Android (Kotlin, pasta `android/`)
 - [x] Módulo só de leitura para o registador por WiFi, com testes contra um registador simulado.
 - [x] Descarregar, enviar para a conta, resumo no fim e retoma de descargas interrompidas.
-- [ ] Testar num telemóvel real: login Google e descarga do MyChron.
+- [x] Testado num telemóvel real (27/12/2026, versão 1.17): login Google e descarga do MyChron.
 - [x] APK nas versões do GitHub, com página de instalação (`app.html`) e aviso de versão nova dentro da app.
 - [ ] Google Play (opcional; pede teste fechado).
 
