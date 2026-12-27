@@ -1,5 +1,5 @@
 import { configurado } from "./config.js";
-import { importarFicheiros, deB64 } from "./xrk.js";
+import { importarFicheiros, deB64, limparVel } from "./xrk.js";
 import * as meteo from "./meteo.js";
 import * as nativo from "./nativo.js";
 import { APK, versaoInstalada, ultimaVersao } from "./versao.js";
@@ -259,6 +259,7 @@ function aplicarRemocoes(sessoes) {
     // Valores ignorados pelo utilizador (ex.: velocidade máxima com um pico de GPS).
     if (s.ignorar?.includes("velMax")) { s.velMaxOriginal = s.velMax; s.velMax = null; }
     if (s.ignorar?.includes("melhor") && !(s.voltas || []).length) { s.melhorOriginal = s.melhorMs; s.melhorMs = null; s.melhorVolta = null; s.mediaMs = null; }
+    tirarPicosVel(s);
     if (!s.voltasRemovidas?.length || !s.voltas) continue;
     const fora = new Set(s.voltasRemovidas);
     s.voltas = s.voltas.map((v) => (fora.has(v.n) ? { ...v, tipo: "removida", tipoOriginal: v.tipo } : v));
@@ -267,6 +268,15 @@ function aplicarRemocoes(sessoes) {
     s.melhorMs = m ? m.ms : null; s.melhorVolta = m ? m.n : null;
     s.mediaMs = comp.length ? Math.round(comp.reduce((a, v) => a + v.ms, 0) / comp.length) : null;
   }
+}
+
+/** Picos do GPS ao arrancar: uma 1.ª volta muito acima de todas as outras, ou uma máxima da sessão que nenhuma volta confirma. */
+function tirarPicosVel(s) {
+  const vs = s.voltas || [], resto = Math.max(0, ...vs.slice(1).map((v) => v.vmax || 0));
+  if (!resto) return;
+  if (vs[0].vmax > resto + 10) s.voltas = [{ ...vs[0], vmax: null, vmaxPico: true }, ...vs.slice(1)]; // o valor certo vem da telemetria
+  const real = Math.max(resto, s.voltas[0].vmax || 0);
+  if (s.velMax > real + 5) s.velMax = real;
 }
 
 function resolverPistas(sessoes) {
@@ -475,7 +485,7 @@ function detalhe(s, voltaSel = null) {
     <table class="voltas" style="margin-top:12px"><thead><tr><th>Volta</th><th class="n">Tempo</th><th class="n">Dif.</th>${comVel ? '<th class="n">Máx<span class="u">km/h</span></th><th class="n hide-m">Mín<span class="u">km/h</span></th><th class="n hide-m">Rot. máx</th>' : ""}<th></th></tr></thead><tbody>
     ${voltas.map((v) => `<tr class="${melhor && v.n === melhor.n ? "best" : ""} ${v.n === voltaSel ? "sel" : ""} ${v.tipo === "removida" ? "removida" : ""}"><td>${v.n}</td><td class="n">${tVolta(v.ms)}</td>
       <td class="n">${melhor && v.tipo === "completa" ? (v.ms === melhor.ms ? "melhor" : "+" + ((v.ms - melhor.ms) / 1000).toFixed(3)) : ""}</td>
-      ${comVel ? `<td class="n">${v.vmax != null ? Math.round(v.vmax) : ""}</td><td class="n hide-m">${v.vmin != null ? Math.round(v.vmin) : ""}</td><td class="n hide-m">${v.rpmMax ? v.rpmMax.toLocaleString("pt-PT") : ""}</td>` : ""}
+      ${comVel ? `<td class="n"${v.vmaxPico ? ` data-vmax="${v.n}"` : ""}>${v.vmax != null ? Math.round(v.vmax) : ""}</td><td class="n hide-m">${v.vmin != null ? Math.round(v.vmin) : ""}</td><td class="n hide-m">${v.rpmMax ? v.rpmMax.toLocaleString("pt-PT") : ""}</td>` : ""}
       <td class="kind">${v.tipo === "removida" ? "removida" : v.tipo === "saida" ? "entrada" : v.tipo === "entrada" ? "saída" : ""}</td></tr>`).join("")
       || `<tr><td colspan="7" class="muted" style="white-space:normal">${soResumo(s) ? "Só chegou o resumo desta sessão. As voltas continuam no registador." : "Sem voltas registadas (sessão curta ou sem dados)."}</td></tr>`}
     </tbody></table>
@@ -497,7 +507,7 @@ async function obterTelemetria(id) {
   if (cacheTelem.has(chave)) return cacheTelem.get(chave);
   const d = await db.ler("telemetria", id);
   if (!d) return null;
-  const T = { ...d, vel: deB64(d.vel, Uint16Array), rpm: deB64(d.rpm, Uint16Array), x: deB64(d.x, Int16Array), y: deB64(d.y, Int16Array),
+  const T = { ...d, vel: limparVel(deB64(d.vel, Uint16Array), d.hz), rpm: deB64(d.rpm, Uint16Array), x: deB64(d.x, Int16Array), y: deB64(d.y, Int16Array),
     ax: deB64(d.ax, Int8Array), ay: deB64(d.ay, Int8Array),
     gz: d.gz ? deB64(d.gz, Int16Array) : null, alt: d.alt ? deB64(d.alt, Int16Array) : null,
     t1: d.t1 ? deB64(d.t1, Int16Array) : null, t2: d.t2 ? deB64(d.t2, Int16Array) : null };
@@ -534,6 +544,10 @@ async function mostrarTelemetria(s, voltaSel, melhor) {
   try { T = await obterTelemetria(s.id); } catch (e) { console.error(e); }
   if (caixa !== $("#telem")) return; // entretanto mudou de sessão
   if (!T) { caixa.innerHTML = '<div class="muted">Não consegui carregar a telemetria desta sessão.</div>'; return; }
+  for (const v of (s.voltas || []).filter((x) => x.vmaxPico)) { // máxima sem o pico do GPS
+    const tv = T.voltas.find((x) => x.n === v.n), cel = document.querySelector(`#sessDetalhe [data-vmax="${v.n}"]`);
+    if (tv && cel) cel.textContent = Math.round(Math.max(...cortarVolta(T, tv).map((p) => p.vel)));
+  }
   const voltas = T.voltas.filter((v) => v.ms > 0);
   const tipoDe = (v) => (s.voltas || []).find((x) => x.n === v.n)?.tipo;
   const nome = (v) => `Volta ${v.n} · ${tVolta(v.ms)}${melhor && v.n === melhor.n ? " (melhor)" : tipoDe(v) === "saida" ? " (entrada)" : tipoDe(v) === "entrada" ? " (saída)" : tipoDe(v) === "removida" ? " (removida)" : ""}`;

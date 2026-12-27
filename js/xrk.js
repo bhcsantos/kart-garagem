@@ -274,6 +274,25 @@ export const deB64 = (s, Tipo) => {
   return new Tipo(u8.buffer);
 };
 
+/** Tira os picos impossíveis da velocidade do GPS (km/h × 10), no próprio array. Acontecem no primeiro segundo,
+ *  enquanto o GPS arranca; a meio só se corta um salto de mais de 30 km/h que volta para trás em menos de 1 s. */
+export function limparVel(vel, hz = HZ_TELEM) {
+  const salto = (i) => Math.abs(vel[i] - vel[i - 1]);
+  let ini = 0;
+  for (let i = 1; i <= Math.min(2 * hz, vel.length - 1); i++) if (salto(i) > 120) ini = i; // 12 km/h em 0,1 s: nenhum kart faz isto
+  vel.fill(vel[ini], 0, ini);
+  for (let i = ini + 1; i < vel.length; i++) {
+    if (vel[i] - vel[i - 1] <= 300) continue;
+    let j = i + 1;
+    while (j < vel.length && j - i < hz && vel[j - 1] - vel[j] <= 300) j++;
+    if (j >= vel.length || vel[j - 1] - vel[j] <= 300) continue;
+    const a = vel[i - 1], b = vel[j], n = j - i + 1;
+    for (let k = i; k < j; k++) vel[k] = Math.round(a + ((b - a) * (k - i + 1)) / n);
+    i = j;
+  }
+  return vel;
+}
+
 /** Telemetria resumida a 10 Hz, pronta a guardar (canais em base64), ou null. */
 export function lerTelemetria(buf) {
   const gps = [];
@@ -327,6 +346,7 @@ export function lerTelemetria(buf) {
     alt[i] = lim(((ga[2] + (gb[2] - ga[2]) * f) - altRef) * 10, -32767, 32767);    // decímetros
     for (const k of temps) { const v = tEm[k](t, 1000); tc[k][i] = isFinite(v) ? lim(v * 10, -32767, 32767) : -32768; } // °C × 10
   }
+  limparVel(vel);
   // Resumo por volta (vai para o documento da sessão).
   const porVolta = {};
   for (const [nv, ms, fim] of voltas.values()) {
