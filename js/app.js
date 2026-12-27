@@ -525,9 +525,11 @@ async function imagemPara(s, n, comNome, historia) {
   }
   // A letra tem de estar carregada antes de desenhar; sem rede, segue com a do aparelho.
   await Promise.race([Promise.all(['700 40px "Barlow Condensed"', '400 20px Barlow', '600 20px Barlow'].map((f) => document.fonts.load(f))).catch(() => {}), new Promise((r) => setTimeout(r, 2500))]);
+  const logo = Object.assign(new Image(), { src: "icon.svg" });
+  const temLogo = await Promise.race([logo.decode().then(() => true, () => false), new Promise((r) => setTimeout(r, 1500, false))]);
   const maxDe = (k) => P?.reduce((a, p) => Math.max(a, p[k]), 0);
   const comum = {
-    historia, titulo: s.pista || "Kart", tVolta, tracado: P, site: (location.host + location.pathname).replace(/\/([^/]*\.html)?$/, ""),
+    historia, logo: temLogo ? logo : null, titulo: s.pista || "Kart", tVolta, tracado: P, site: (location.host + location.pathname).replace(/\/([^/]*\.html)?$/, ""),
     sub: [`${diaSemana(s.data)} ${dPT(s.data)}`, s.hora?.slice(0, 5), comNome ? s.piloto : ""].filter(Boolean).join(" · "),
     meteo: s.meteo ? { icone: meteo.icone(s.meteo), temp: `${Math.round(s.meteo.temp)} °C`, texto: meteo.descricao(s.meteo) } : null,
   };
