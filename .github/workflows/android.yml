@@ -48,7 +48,8 @@ jobs:
       - uses: actions/download-artifact@v4
         with: { name: kart-garage-apk, path: apk }
       - run: |
-          mv apk/*.apk Kart-Garage.apk
-          $(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/apksigner verify --print-certs Kart-Garage.apk | tee cert.txt
+          mv apk/*.apk Kart-EncheMais.apk
+          $(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/apksigner verify --print-certs Kart-EncheMais.apk | tee cert.txt
           grep -q ba6ad277394375b3841e07793bcb6ce2512a3d3f cert.txt
-          gh release create "app-v$GITHUB_RUN_NUMBER" Kart-Garage.apk --target "$GITHUB_SHA" --title "App Android 1.$GITHUB_RUN_NUMBER" --notes-file android/novidades.txt
+          cp Kart-EncheMais.apk Kart-Garage.apk # nome antigo, para os links já partilhados
+          gh release create "app-v$GITHUB_RUN_NUMBER" Kart-EncheMais.apk Kart-Garage.apk --target "$GITHUB_SHA" --title "App Android 1.$GITHUB_RUN_NUMBER" --notes-file android/novidades.txt

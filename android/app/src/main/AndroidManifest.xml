@@ -9,7 +9,7 @@
     <application
         android:allowBackup="false"
         android:icon="@mipmap/icone"
-        android:label="Kart Garage"
+        android:label="Kart EncheMais"
         android:theme="@style/Tema">
         <activity
             android:name=".MainActivity"
