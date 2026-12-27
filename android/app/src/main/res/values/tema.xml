@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="marca">#0E7490</color>
-    <color name="fundo">#111418</color>
+    <color name="marca">#17398A</color>
+    <color name="fundo">#0F1520</color>
     <style name="Tema" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/fundo</item>
         <item name="android:statusBarColor">@color/marca</item>

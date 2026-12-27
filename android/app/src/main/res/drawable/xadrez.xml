@@ -3,6 +3,6 @@
     android:width="108dp" android:height="108dp" android:viewportWidth="540" android:viewportHeight="540">
     <group android:translateX="150" android:translateY="150">
         <path android:fillColor="#FFFFFF" android:pathData="M0 0h240v240H0z" />
-        <path android:fillColor="#111418" android:pathData="M0 0h60v60H0zM120 0h60v60h-60zM60 60h60v60H60zM180 60h60v60h-60zM0 120h60v60H0zM120 120h60v60h-60zM60 180h60v60H60zM180 180h60v60h-60z" />
+        <path android:fillColor="#F7B930" android:pathData="M0 0h60v60H0zM120 0h60v60h-60zM60 60h60v60H60zM180 60h60v60h-60zM0 120h60v60H0zM120 120h60v60h-60zM60 180h60v60H60zM180 180h60v60h-60z" />
     </group>
 </vector>

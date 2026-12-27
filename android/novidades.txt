@@ -1,1 +1,1 @@
-Prepara a app para o endereço novo do site: kart.enchemais.pt.
+Nome e cores novos: a app passa a chamar-se Kart EncheMais e abre logo em kart.enchemais.pt.
