@@ -252,6 +252,11 @@ class Registador(
                 n != null && n in 1 until minimo && l.getOrNull(tam)?.toIntOrNull() == tamanhos[l[nome].lowercase()]
             }.mapNotNull { idSessao(it[nome]) }.toSet()
         }
+        /** Uma rede WiFi já ligada é a do registador? 2: tudo indica que sim; 1: vale a pena espreitar; 0: não. */
+        fun pareceRegistador(ips: List<String>, temInternet: Boolean): Int {
+            val daGama = ips.any { it.startsWith("10.0.0.") }
+            return if (daGama && !temInternet) 2 else if (daGama || !temInternet) 1 else 0
+        }
         fun idSessao(n: String) = SESSAO.find(n)?.groupValues?.get(1)?.lowercase()
     }
 }

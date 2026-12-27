@@ -113,19 +113,34 @@ class Descarga(private val ctx: Context, private val pasta: File) : Closeable {
         return Resultado(pedidas.size, lista.mapNotNull { Registador.idSessao(it.nome) }.distinct().size, r.serie)
     }
 
+    private var falhasRede = 0      // voltas seguidas sem conseguir falar com o registador na mesma rede
+    private var redeDoTelemovel = false // a ligação foi feita nas definições do telemóvel, não por esta app
+
+    /** A janela do Android para escolher a rede só abre quando não há mesmo ligação ao WiFi do registador. */
     private fun ligar(estado: (String, Long, Long) -> Unit): Registador {
         val feito = totalGeral - emFalta
-        estado(if (totalGeral > 0) "A ligar outra vez ao registador…" else "À procura do WiFi do registador…", feito, totalGeral)
-        // Se o telemóvel já está no WiFi do registador, usa essa ligação: pedir outra ao Android deitava-a abaixo.
-        for (n in (listOfNotNull(rede) + redesJaLigadas()).distinct()) {
-            estado("A ligar ao registador…", feito, totalGeral)
-            try { return ligarPor(n, 3) } catch (e: IOException) { if (cancelado) throw e }
+        fun diz(t: String) = estado(t, feito, totalGeral)
+        diz("À procura do WiFi do registador…")
+        // Se a ligação do telemóvel caiu, ele costuma voltar a ligar-se sozinho: dá-lhe uns segundos.
+        var ligadas = redesJaLigadas()
+        var espera = if (redeDoTelemovel && rede == null) 75 else 0
+        while (ligadas.none { it.second == 2 } && espera-- > 0 && !cancelado) { Thread.sleep(200); ligadas = redesJaLigadas() }
+        val certa = rede ?: ligadas.firstOrNull { it.second == 2 }?.first
+        if (certa != null && falhasRede < 3) {
+            if (rede == null) redeDoTelemovel = true
+            diz(if (redeDoTelemovel) "Já estás no WiFi do registador. A ligar…" else "A ligar ao registador…")
+            falhasRede++
+            return ligarPor(certa, 3).also { falhasRede = 0 }
         }
+        for ((n, _) in ligadas.filter { it.second == 1 }) try { return ligarPor(n, 1) } catch (e: IOException) { if (cancelado) throw e }
         if (cancelado) throw IOException("Cancelado.")
         largar()
+        falhasRede = 0
+        redeDoTelemovel = false
+        diz("Escolhe a rede do registador na janela do Android…")
         val n = pedirRede()
         rede = n
-        estado("A ligar ao registador…", feito, totalGeral)
+        diz("A ligar ao registador…")
         return ligarPor(n, 5)
     }
 
@@ -143,12 +158,14 @@ class Descarga(private val ctx: Context, private val pasta: File) : Closeable {
         } catch (e: IOException) { r.close(); throw e }
     }
 
-    /** Redes WiFi já ligadas que podem ser a do registador: endereço 10.0.0.x e sem internet. */
+    /** Redes WiFi já ligadas que podem ser a do registador (ver [Registador.pareceRegistador]). */
     @Suppress("DEPRECATION")
-    private fun redesJaLigadas() = cm.allNetworks.filter { n ->
+    private fun redesJaLigadas(): List<Pair<Network, Int>> = cm.allNetworks.mapNotNull { n ->
         val c = cm.getNetworkCapabilities(n)
-        c != null && c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && !c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
-            cm.getLinkProperties(n)?.linkAddresses.orEmpty().any { it.address.hostAddress.orEmpty().startsWith("10.0.0.") }
+        if (c == null || !c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return@mapNotNull null
+        val ips = cm.getLinkProperties(n)?.linkAddresses.orEmpty().map { it.address.hostAddress.orEmpty() }
+        val p = Registador.pareceRegistador(ips, c.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))
+        if (p > 0) n to p else null
     }
 
     private fun guardar(nome: String, dados: ByteArray) {

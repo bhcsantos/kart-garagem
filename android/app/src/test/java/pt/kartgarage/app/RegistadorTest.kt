@@ -142,6 +142,13 @@ class RegistadorTest {
         assertEquals(emptySet<String>(), Registador.curtas("", l, 3))
     }
 
+    @Test fun reconheceARedeJaLigada() {
+        assertEquals(2, Registador.pareceRegistador(listOf("fe80::1", "10.0.0.12"), false))
+        assertEquals(1, Registador.pareceRegistador(listOf("10.0.0.12"), true)) // um router de casa também pode usar 10.0.0.x
+        assertEquals(1, Registador.pareceRegistador(listOf("192.168.1.5"), false))
+        assertEquals(0, Registador.pareceRegistador(listOf("192.168.1.5"), true))
+    }
+
     @Test fun nomes() {
         assertFalse(Registador.nomeSeguro("../x")); assertFalse(Registador.nomeSeguro("a/b")); assertTrue(Registador.nomeSeguro("_odo_.bin"))
         assertEquals("a_2453", Registador.idSessao("a_2453.xrz")); assertNull(Registador.idSessao("summary1.csv"))
