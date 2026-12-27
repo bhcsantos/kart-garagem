@@ -2,14 +2,15 @@
 // users/{uid}/... e funcionam offline (sobem quando houver rede).
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
-  getAuth, onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult,
+  getAuth, onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signInWithRedirect, signInWithCredential, getRedirectResult,
   signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
   collection, doc, onSnapshot, addDoc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, writeBatch,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { firebaseConfig } from "./config.js";
+import { firebaseConfig, clienteGoogle } from "./config.js";
+import * as nativo from "./nativo.js";
 
 const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
@@ -19,7 +20,12 @@ export const COLECOES = ["karts", "sessoes", "contadores", "tarefas", "manutenco
 
 // Janela (popup) primeiro; se o browser a bloquear, entra pela página da Google e volta.
 getRedirectResult(auth).catch((e) => console.warn("Entrada por redireção:", e.code));
-export const entrarGoogle = () => signInWithPopup(auth, new GoogleAuthProvider()).catch((e) => {
+// Na app Android a conta escolhe-se no ecrã do Android; é o mesmo utilizador (e os mesmos dados) do site.
+const entrarNativo = async () => {
+  const { token } = await nativo.pedir("entrar", { cliente: clienteGoogle }, "token");
+  return signInWithCredential(auth, GoogleAuthProvider.credential(token));
+};
+export const entrarGoogle = () => nativo.disponivel() ? entrarNativo() : signInWithPopup(auth, new GoogleAuthProvider()).catch((e) => {
   if (e.code === "auth/popup-blocked" || e.code === "auth/operation-not-supported-in-this-environment") {
     return signInWithRedirect(auth, new GoogleAuthProvider());
   }

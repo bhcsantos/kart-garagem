@@ -1,0 +1,105 @@
+package pt.kartgarage.app
+
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.IOException
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
+
+/** Registador a fingir, com o mesmo protocolo (blocos de 1 KB, soma de controlo, fases). */
+private class Falso(val ficheiros: Map<String, ByteArray>, val estragar: Boolean = false, val calarUmaVez: Boolean = false) : AutoCloseable {
+    val srv = ServerSocket(0, 5, InetAddress.getLoopbackAddress())
+    val udp = DatagramSocket(0, InetAddress.getLoopbackAddress())
+    val pings = AtomicInteger()
+    val comandos = CopyOnWriteArrayList<Pair<Int, Int>>()
+
+    init {
+        thread(isDaemon = true) { try { while (true) { udp.receive(DatagramPacket(ByteArray(64), 64)); pings.incrementAndGet() } } catch (_: Exception) {} }
+        thread(isDaemon = true) { try { while (true) srv.accept().let { s -> thread(isDaemon = true) { try { atender(s) } catch (_: Exception) {} } } } catch (_: Exception) {} }
+    }
+    override fun close() { srv.close(); udp.close() }
+
+    fun bloco(tag: String, p: ByteArray, mau: Boolean = false): ByteArray {
+        val t = tag.padEnd(4, '\u0000').toByteArray()
+        val soma = p.sumOf { it.toInt() and 255 } + if (mau) 1 else 0
+        return ByteBuffer.allocate(20 + p.size).order(ByteOrder.LITTLE_ENDIAN).put("<h".toByteArray()).put(t).putInt(p.size).put(0).put(62)
+            .put(p).put(60).put(t).putShort(soma.toShort()).put(62).array()
+    }
+
+    private fun lista() = ByteArrayOutputStream().also { o ->
+        ficheiros.forEach { (c, d) -> o.write(bloco("FLE", bloco("N", c.substringAfterLast('/').toByteArray()) + bloco("SZ", "${d.size}".toByteArray()))) }
+    }.toByteArray()
+
+    private fun atender(s: Socket) {
+        val i = DataInputStream(s.getInputStream()); val o = s.getOutputStream()
+        var dados = ByteArray(0); var ola = true; var calado = calarUmaVez
+        while (true) {
+            val h = ByteArray(12); i.readFully(h)
+            val n = ByteBuffer.wrap(h).order(ByteOrder.LITTLE_ENDIAN).getInt(6)
+            val p = ByteArray(n); i.readFully(p); i.readFully(ByteArray(8))
+            val d = ByteBuffer.wrap(p).order(ByteOrder.LITTLE_ENDIAN)
+            if (String(h, 2, 4) == "STNC") {
+                val a = d.getShort(8).toInt(); val b = d.getShort(10).toInt()
+                comandos += a to b
+                val caminho = String(p, 32, 32).trimEnd('\u0000')
+                dados = if (a == 5) lista() else ficheiros.getValue(caminho)
+                for (fase in listOf(0x0a09, 0x0a11)) {
+                    val r = ByteBuffer.allocate(64).order(ByteOrder.LITTLE_ENDIAN)
+                    r.putShort(8, a.toShort()).putShort(10, b.toShort()).putInt(16, dados.size).putShort(24, fase.toShort())
+                    o.write(bloco("STNC", r.array()))
+                }
+            } else if (ola) { ola = false; o.write(bloco("STCP", ByteArray(8))) }
+            else {
+                val pos = d.getInt(0)
+                if (calado && pos > 0) { calado = false; continue }
+                o.write(bloco("STCP", p.copyOf(4) + dados.copyOfRange(pos, minOf(pos + 1024, dados.size)), estragar))
+            }
+        }
+    }
+    fun cliente() = Registador({ Socket(InetAddress.getLoopbackAddress(), srv.localPort) }, { DatagramSocket() }, InetAddress.getLoopbackAddress(), udp.localPort)
+}
+
+class RegistadorTest {
+    private val grande = ByteArray(300_123) { (it * 31 + it / 7).toByte() }
+    private val fich = mapOf("1:/mem/a_1.xrz" to grande, "1:/mem/a_1.xri" to "ola".toByteArray())
+
+    @Test fun listaELe() = Falso(fich).use { f ->
+        f.cliente().use { r ->
+            r.ligar()
+            assertEquals(listOf("a_1.xrz" to 300_123, "a_1.xri" to 3), r.listar("1:/mem").map { it.nome to it.tamanho })
+            var ult = 0
+            assertArrayEquals(grande, r.ler("1:/mem/a_1.xrz") { n, _ -> ult = n })
+            assertEquals(300_123, ult)
+            assertEquals("ola", String(r.ler("1:/mem/a_1.xri")))
+            Thread.sleep(900)
+        }
+        assertTrue("mantém o aparelho acordado", f.pings.get() >= 2)
+        assertTrue("só lê: ${f.comandos}", f.comandos.all { it == (5 to 4) || it == (2 to 4) })
+    }
+
+    @Test fun repeteSeOAparelhoNaoResponder() = Falso(fich, calarUmaVez = true).use { f ->
+        f.cliente().use { r -> r.ligar(); assertArrayEquals(grande, r.ler("1:/mem/a_1.xrz")) }
+    }
+
+    @Test fun recusaDadosCorrompidos() = Falso(fich, estragar = true).use { f ->
+        f.cliente().use { r -> r.ligar(); assertThrows(IOException::class.java) { r.ler("1:/mem/a_1.xri") } }
+        Unit
+    }
+
+    @Test fun soExistemPedidosDeLeitura() = assertEquals(listOf(2 to 4, 5 to 4), Registador.Pedido.entries.map { it.a to it.b })
+
+    @Test fun nomes() {
+        assertFalse(Registador.nomeSeguro("../x")); assertFalse(Registador.nomeSeguro("a/b")); assertTrue(Registador.nomeSeguro("_odo_.bin"))
+        assertEquals("a_2453", Registador.idSessao("a_2453.xrz")); assertNull(Registador.idSessao("summary1.csv"))
+    }
+}

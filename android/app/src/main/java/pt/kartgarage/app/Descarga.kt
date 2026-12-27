@@ -1,0 +1,107 @@
+package pt.kartgarage.app
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.net.wifi.WifiNetworkSpecifier
+import android.os.PatternMatcher
+import java.io.Closeable
+import java.io.File
+import java.io.IOException
+import java.net.DatagramSocket
+import java.net.InetSocketAddress
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+
+/** Liga ao WiFi do registador, copia o que falta para o telemóvel e larga a rede. */
+class Descarga(private val ctx: Context, private val pasta: File) : Closeable {
+    private val cm = ctx.getSystemService(ConnectivityManager::class.java)
+    private var pedido: ConnectivityManager.NetworkCallback? = null
+    @Volatile private var reg: Registador? = null
+    @Volatile private var cancelado = false
+
+    fun correr(saltar: Set<String>, estado: (String, Long, Long) -> Unit): Int {
+        try {
+            estado("À procura do WiFi do registador…", 0, 0)
+            val rede = pedirRede()
+            if (cancelado) throw IOException("Cancelado.")
+            estado("A ligar ao registador…", 0, 0)
+            // Só estas ligações usam o WiFi do registador; o resto da app continua nos dados móveis.
+            val r = Registador(
+                abrirTcp = { rede.socketFactory.createSocket().apply { connect(InetSocketAddress("10.0.0.1", 2000), 5000) } },
+                abrirUdp = { DatagramSocket().also { rede.bindSocket(it) } },
+            )
+            reg = r
+            if (cancelado) throw IOException("Cancelado.")
+            r.ligar()
+            estado("A ler contadores…", 0, 0)
+            r.listar("0:/").firstOrNull { it.nome.equals("_odo_.bin", true) && it.tamanho in 1..300_000 }
+                ?.let { guardar("_odo_.bin", r.ler("0:/" + it.nome)) }
+            estado("A ver que sessões há…", 0, 0)
+            val quero = r.listar("1:/mem").filter { e ->
+                val id = Registador.idSessao(e.nome)
+                Registador.nomeSeguro(e.nome) && e.tamanho > 0 && when {
+                    e.nome.equals("summary1.csv", true) -> true
+                    id == null || id in saltar -> false
+                    else -> File(pasta, e.nome).length() != e.tamanho.toLong()
+                }
+            }.sortedWith(compareBy({ !it.nome.endsWith(".csv", true) }, { it.nome }))
+            val total = quero.sumOf { it.tamanho.toLong() }
+            var feito = 0L
+            quero.forEachIndexed { i, e ->
+                val txt = "A descarregar ${e.nome} (${i + 1}/${quero.size})"
+                var ultimo = 0L
+                estado(txt, feito, total)
+                val dados = r.ler("1:/mem/" + e.nome) { n, _ ->
+                    if (n - ultimo > 40_000) { ultimo = n.toLong(); estado(txt, feito + n, total) }
+                }
+                guardar(e.nome, dados)
+                feito += e.tamanho
+            }
+            return quero.mapNotNull { Registador.idSessao(it.nome) }.distinct().size
+        } catch (e: IOException) {
+            throw if (cancelado) IOException("Cancelado. O que já foi descarregado ficou guardado no telemóvel.") else e
+        } finally {
+            largar()
+        }
+    }
+
+    private fun guardar(nome: String, dados: ByteArray) {
+        pasta.mkdirs()
+        val tmp = File(pasta, "$nome.parte")
+        tmp.writeBytes(dados)
+        if (!tmp.renameTo(File(pasta, nome))) throw IOException("Não consegui guardar $nome no telemóvel.")
+    }
+
+    private fun pedirRede(): Network {
+        val achada = CompletableFuture<Network>()
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) { achada.complete(network) }
+            override fun onUnavailable() { achada.completeExceptionally(IOException("Não encontrei o WiFi do registador. Liga o aparelho, confirma que o WiFi dele está ativo e tenta outra vez.")) }
+            override fun onLost(network: Network) { reg?.close() }
+        }
+        val spec = WifiNetworkSpecifier.Builder().setSsidPattern(PatternMatcher("AiM-MYC", PatternMatcher.PATTERN_PREFIX)).build()
+        val req = NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).setNetworkSpecifier(spec).build()
+        pedido = cb
+        cm.requestNetwork(req, cb, 60_000)
+        try {
+            return achada.get(70, TimeUnit.SECONDS)
+        } catch (e: java.util.concurrent.ExecutionException) {
+            throw e.cause as? IOException ?: IOException(e.cause)
+        } catch (e: TimeoutException) {
+            throw IOException("O WiFi do registador não respondeu a tempo.")
+        }
+    }
+
+    @Synchronized private fun largar() {
+        reg?.close()
+        pedido?.let { try { cm.unregisterNetworkCallback(it) } catch (_: IllegalArgumentException) {} }
+        pedido = null
+    }
+
+    override fun close() { cancelado = true; reg?.close() }
+}

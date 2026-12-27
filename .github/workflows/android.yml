@@ -1,0 +1,36 @@
+name: App Android
+on:
+  push:
+    paths: ["android/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compilar:
+    runs-on: ubuntu-latest
+    env:
+      VERSAO: ${{ github.run_number }}
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.9" }
+      - name: Chave de assinatura (se existir)
+        env:
+          CHAVE_B64: ${{ secrets.ANDROID_CHAVE_B64 }}
+          CHAVE_SENHA: ${{ secrets.ANDROID_CHAVE_SENHA }}
+        run: |
+          if [ -n "$CHAVE_B64" ]; then
+            echo "$CHAVE_B64" | base64 -d > "$RUNNER_TEMP/chave.p12"
+            echo "CHAVE_FICHEIRO=$RUNNER_TEMP/chave.p12" >> "$GITHUB_ENV"
+            echo "CHAVE_SENHA=$CHAVE_SENHA" >> "$GITHUB_ENV"
+          fi
+      - run: gradle --no-daemon testReleaseUnitTest assembleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kart-garage-apk
+          path: android/app/build/outputs/apk/release/*.apk

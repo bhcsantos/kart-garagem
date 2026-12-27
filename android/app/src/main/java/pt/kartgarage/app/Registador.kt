@@ -1,0 +1,208 @@
+package pt.kartgarage.app
+
+import java.io.Closeable
+import java.io.IOException
+import java.io.InputStream
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.net.Socket
+import java.net.SocketTimeoutException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.concurrent.thread
+
+/**
+ * Cliente SÓ DE LEITURA do registador por WiFi.
+ *  - UDP "aim-ka" para a porta 36002 a cada ~0,4 s, senão o aparelho corta a ligação;
+ *  - TCP 2000 com blocos '<h' TAG[4] LEN:u32 FLAG '>' dados '<' TAG SOMA:u16 '>'.
+ * Só existem dois pedidos, listar pasta e ler ficheiro: nada aqui escreve ou apaga no aparelho.
+ */
+class Registador(
+    private val abrirTcp: () -> Socket,
+    private val abrirUdp: () -> DatagramSocket,
+    private val endereco: InetAddress = InetAddress.getByName("10.0.0.1"),
+    private val portaUdp: Int = 36002,
+) : Closeable {
+    enum class Pedido(val a: Int, val b: Int) { LER(2, 4), LISTAR(5, 4) }
+    class Entrada(val nome: String, val tamanho: Int)
+    private class Bloco(val tag: String, val dados: ByteArray)
+
+    @Volatile private var fechado = false
+    @Volatile private var tcp: Socket? = null
+    private lateinit var entrada: InputStream
+
+    fun ligar(tentativas: Int = 5) {
+        thread(isDaemon = true, name = "aim-ka") { manterAcordado() }
+        var ultimo: Exception? = null
+        for (i in 0 until tentativas) {
+            if (fechado) break
+            try {
+                Thread.sleep(500L + 1500L * i) // o aparelho demora um pouco a acordar
+                val s = abrirTcp()
+                tcp = s
+                s.tcpNoDelay = true
+                s.soTimeout = 5000
+                entrada = s.getInputStream().buffered(1 shl 16)
+                enviar("STCP", byteArrayOf(0, 0, 0, 0, 6, 8, 0, 0))
+                val r = receber()
+                if (r.tag == "STCP" && r.dados.size == 8) return
+                throw IOException("resposta inicial inesperada")
+            } catch (e: IOException) {
+                ultimo = e
+                tcp?.fecharSemErro()
+            }
+        }
+        throw IOException("O registador não respondeu", ultimo)
+    }
+
+    override fun close() {
+        fechado = true
+        tcp?.fecharSemErro()
+    }
+
+    private fun Socket.fecharSemErro() = try { close() } catch (_: IOException) {}
+
+    private fun manterAcordado() {
+        val ola = "aim-ka".toByteArray()
+        try {
+            abrirUdp().use { u ->
+                u.soTimeout = 400
+                val buf = ByteArray(2048)
+                while (!fechado) {
+                    try {
+                        u.send(DatagramPacket(ola, ola.size, endereco, portaUdp))
+                        u.receive(DatagramPacket(buf, buf.size))
+                    } catch (_: IOException) {}
+                    Thread.sleep(400)
+                }
+            }
+        } catch (_: Exception) {}
+    }
+
+    // ---- blocos
+    private fun soma(p: ByteArray) = p.sumOf { it.toInt() and 0xFF } and 0xFFFF
+
+    private fun enviar(tag: String, p: ByteArray) {
+        val t = tag.toByteArray(Charsets.ISO_8859_1)
+        val b = le(20 + p.size)
+        b.put('<'.code.toByte()).put('h'.code.toByte()).put(t).putInt(p.size).put(0).put('>'.code.toByte())
+        b.put(p).put('<'.code.toByte()).put(t).putShort(soma(p).toShort()).put('>'.code.toByte())
+        val s = tcp ?: throw IOException("sem ligação")
+        s.getOutputStream().apply { write(b.array()); flush() }
+    }
+
+    /** Só deixa passar um tempo esgotado se ainda não chegou nada do bloco (aí é seguro repetir). */
+    private fun lerExato(n: Int, inicio: Boolean = false): ByteArray {
+        val out = ByteArray(n)
+        var i = 0
+        while (i < n) {
+            val k = try {
+                entrada.read(out, i, n - i)
+            } catch (e: SocketTimeoutException) {
+                if (inicio && i == 0) throw e
+                throw IOException("a ligação ficou a meio", e)
+            }
+            if (k < 0) throw IOException("ligação fechada pelo registador")
+            i += k
+        }
+        return out
+    }
+
+    private fun receber(): Bloco {
+        val h = lerExato(12, inicio = true)
+        if (h[0] != '<'.code.toByte() || h[1] != 'h'.code.toByte() || h[11] != '>'.code.toByte()) throw IOException("cabeçalho inválido")
+        val n = le(h).getInt(6)
+        if (n < 0 || n > 1 shl 20) throw IOException("bloco demasiado grande")
+        val p = lerExato(n)
+        val f = lerExato(8)
+        if (!f.copyOfRange(1, 5).contentEquals(h.copyOfRange(2, 6)) || (le(f).getShort(5).toInt() and 0xFFFF) != soma(p)) throw IOException("bloco corrompido")
+        return Bloco(String(h, 2, 4, Charsets.ISO_8859_1), p)
+    }
+
+    private fun puxar(pos: Int): ByteArray {
+        repeat(4) {
+            enviar("STCP", le(4).putInt(pos).array())
+            try {
+                repeat(65) {
+                    val r = receber()
+                    if (r.tag == "STCP" && r.dados.size >= 4 && le(r.dados).getInt(0) == pos) return r.dados.copyOfRange(4, r.dados.size)
+                }
+                throw IOException("só chegam blocos errados")
+            } catch (_: SocketTimeoutException) { /* repete o pedido */ }
+        }
+        throw IOException("sem resposta na posição $pos")
+    }
+
+    private fun pedir(cmd: Pedido, caminho: String, progresso: (Int, Int) -> Unit = { _, _ -> }): ByteArray {
+        require(caminho.length <= 31 && caminho.all { it.code in 32..126 }) { "caminho inválido" }
+        val b = le(64)
+        b.putShort(8, cmd.a.toShort()).putShort(10, cmd.b.toShort()).putInt(24, 1)
+        caminho.forEachIndexed { i, c -> b.put(32 + i, c.code.toByte()) }
+        enviar("STNC", b.array())
+        var tamanho = -1
+        var restos = 0
+        while (tamanho < 0) {
+            val p = receber().dados
+            if (p.size != 64) throw IOException("resposta inesperada")
+            val d = le(p)
+            val fase = d.getShort(24).toInt() and 0xFFFF
+            val n = d.getInt(16)
+            val a = d.getShort(8).toInt()
+            val c = d.getShort(10).toInt()
+            if (n < 0 || n > 64 shl 20) throw IOException("ficheiro demasiado grande")
+            when {
+                fase == 0x0a09 -> {}
+                fase == 0x0a11 && (a != 0 || c != 0) && (a != cmd.a || c != cmd.b) && restos < 3 -> {
+                    restos++ // sobra de outro pedido: despeja-a
+                    var lido = 0
+                    while (lido < n) { val x = puxar(lido); if (x.isEmpty()) break; lido += x.size }
+                }
+                fase == 0x0a11 -> tamanho = n
+                else -> throw IOException("fase inesperada ${fase.toString(16)}")
+            }
+        }
+        val out = ByteArray(tamanho)
+        var i = 0
+        while (i < tamanho) {
+            val x = puxar(i)
+            if (x.isEmpty()) throw IOException("bloco vazio")
+            val k = minOf(x.size, tamanho - i)
+            x.copyInto(out, i, 0, k)
+            i += k
+            progresso(i, tamanho)
+        }
+        return out
+    }
+
+    // ---- as duas únicas operações
+    fun ler(caminho: String, progresso: (Int, Int) -> Unit = { _, _ -> }) = pedir(Pedido.LER, caminho, progresso)
+
+    fun listar(pasta: String): List<Entrada> = partir(pedir(Pedido.LISTAR, pasta)).filter { it.tag == "FLE" }.map { f ->
+        val campos = partir(f.dados).associate { it.tag to String(it.dados, Charsets.ISO_8859_1).trim { c -> c == '\u0000' || c == ' ' } }
+        Entrada(campos["N"].orEmpty(), campos["SZ"]?.toIntOrNull() ?: 0)
+    }
+
+    private fun partir(buf: ByteArray): List<Bloco> {
+        val out = mutableListOf<Bloco>()
+        val d = le(buf)
+        var i = 0
+        while (i < buf.size) {
+            if (i + 12 > buf.size || buf[i] != '<'.code.toByte() || buf[i + 11] != '>'.code.toByte()) throw IOException("lista inválida")
+            val n = d.getInt(i + 6)
+            if (n < 0 || n > buf.size - i - 12) throw IOException("lista inválida")
+            out += Bloco(String(buf, i + 2, 4, Charsets.ISO_8859_1).trimEnd('\u0000'), buf.copyOfRange(i + 12, i + 12 + n))
+            i += 12 + n + 8
+        }
+        return out
+    }
+
+    companion object {
+        private fun le(n: Int) = ByteBuffer.allocate(n).order(ByteOrder.LITTLE_ENDIAN)
+        private fun le(b: ByteArray) = ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN)
+        private val SEGURO = Regex("^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$")
+        fun nomeSeguro(n: String) = SEGURO.matches(n) && ".." !in n
+        private val SESSAO = Regex("^(a_\\d+)\\.(xrz|hrz|xri)$", RegexOption.IGNORE_CASE)
+        fun idSessao(n: String) = SESSAO.find(n)?.groupValues?.get(1)?.lowercase()
+    }
+}

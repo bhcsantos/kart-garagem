@@ -1,11 +1,12 @@
 import { configurado } from "./config.js";
 import { importarFicheiros, deB64 } from "./xrk.js";
 import * as meteo from "./meteo.js";
+import * as nativo from "./nativo.js";
 import {
   CONTADOR_BASE, TAREFAS_EXEMPLO, PLANOS, VERIFICACOES_SESSAO, ultimasLeituras, leituraBase, tarefasComEstado, resumoCustos,
 } from "./manutencao.js";
 
-let aBuscarMeteo = false;
+let aBuscarMeteo = false, vistosGuardados = false;
 const MIN_VOLTAS = 3; // sessões com menos voltas são descartadas na importação
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -56,6 +57,7 @@ db.aoMudarUtilizador(async (u) => {
   db.guardarPerfil({ nome: u.displayName || null, email: u.email || null, ultimoAcesso: agora() }).catch(() => {});
   pararEscuta = db.escutar((estado) => {
     E = estado; aplicarRemocoes(E.sessoes); resolverPistas(E.sessoes); desenhar();
+    if (nativo.disponivel() && !vistosGuardados) { vistosGuardados = true; enviarGuardados().catch(console.error); }
     // Tempo na pista: só para sessões que ainda não o têm guardado.
     if (!aBuscarMeteo && E.sessoes.some((x) => !x.meteo)) {
       aBuscarMeteo = true;
@@ -942,6 +944,7 @@ vistas.conta = (el) => {
     };
   }
   $("#exportar").onclick = () => {
+    if (nativo.disponivel()) return nativo.enviar("exportar", { nome: `kart-garagem-${hoje()}.json`, texto: JSON.stringify(E, null, 1) });
     const blob = new Blob([JSON.stringify(E, null, 1)], { type: "application/json" });
     const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `kart-garagem-${hoje()}.json` });
     a.click();
@@ -950,6 +953,7 @@ vistas.conta = (el) => {
   $("#apagarTudo").onclick = async () => {
     if (prompt('Isto apaga TODOS os teus karts, sessões, contadores, manutenções e despesas. Escreve "APAGAR" para confirmar.') !== "APAGAR") return;
     await db.apagarTudo();
+    for (const c of Object.keys(localStorage)) if (c.startsWith("nativoTratadas_")) localStorage.removeItem(c);
   };
 };
 
@@ -1081,21 +1085,89 @@ vistas.dados = (el) => {
     chks.forEach((c) => (c.onchange = () => { const n = chks.filter((x) => x.checked).length; btnV.disabled = !n; btnV.textContent = n ? `Remover ${n} ${n === 1 ? "volta" : "voltas"}` : "Remover voltas escolhidas"; }));
     btnV.onclick = () => removerVoltas(chks.filter((c) => c.checked).map((c) => [sAberta, Number(c.dataset.volta)]));
   }
-  if ($("#limparIgnorados")) $("#limparIgnorados").onclick = () => db.gravar("karts", k.id, { ficheirosApagados: [] });
+  if ($("#limparIgnorados")) $("#limparIgnorados").onclick = () => { guardar(chaveTratadas(), "[]"); db.gravar("karts", k.id, { ficheirosApagados: [] }); };
 };
 
 /* ---------------------------------------------------------------- importar */
 $("#importar").onclick = () => {
   if (!E) return;
   if (!kartId) return dialogoKart();
+  if (nativo.disponivel()) return dialogoRegistador();
   $("#ficheiros").click();
 };
 $("#importarPasta").onclick = () => { if (E && kartId) $("#pasta").click(); };
 $("#ficheiros").onchange = (e) => importar([...e.target.files], e.target);
 $("#pasta").onchange = (e) => importar([...e.target.files], e.target);
 
+/* App Android: do registador para o telemóvel e daí para a conta (a mesma do site). */
+let aDescarregar = false;
+const chaveTratadas = () => "nativoTratadas_" + kartId; // sessões já vistas neste kart (inclui as curtas, que não se guardam)
+const tratadas = () => { try { return JSON.parse(guardado(chaveTratadas(), "[]")); } catch { return []; } };
+
+function dialogoRegistador() {
+  const dlg = $("#dlg"), f = $("#dlgForm"), k = E.karts.find((x) => x.id === kartId);
+  f.innerHTML = `<h2>Descarregar do registador</h2>
+    <p>Liga o registador e ativa o WiFi dele. O telemóvel pede para escolheres a rede; as sessões novas vão para <strong>${esc(k?.nome || "")}</strong>.</p>
+    <p class="muted">Só lê: não apaga nem altera nada no aparelho. Deixa a app aberta até acabar.</p>
+    <div class="actions" style="flex-wrap:wrap"><button value="ficheiros" class="ghost">Escolher ficheiros…</button><button value="cancel" class="ghost">Cancelar</button><button value="ok" class="primary">Descarregar</button></div>`;
+  f.onsubmit = (ev) => {
+    if (ev.submitter?.value === "ok") descarregarRegistador();
+    else if (ev.submitter?.value === "ficheiros") $("#ficheiros").click();
+  };
+  dlg.showModal();
+}
+
+async function descarregarRegistador() {
+  if (aDescarregar) return;
+  aDescarregar = true;
+  const painel = $("#progresso"), txt = $("#progressoTxt"), barra = $("#progressoBarra"), parar = $("#progressoParar");
+  guardar("nativoKart", kartId);
+  painel.hidden = parar.hidden = false;
+  barra.style.width = "0";
+  parar.onclick = () => nativo.enviar("cancelar");
+  // Não volta a descarregar o que a conta já tem completo, o que foi apagado aqui, nem o que já foi visto.
+  const feitas = doKart(E.sessoes).filter((s) => s.temDados && (s.telemVer || 0) >= TELEM_VER).map((s) => s.ficheiro || s.id.slice(kartId.length + 1));
+  const apagadas = E.karts.find((k) => k.id === kartId)?.ficheirosApagados || [];
+  try {
+    await nativo.pedir("descarregar", { saltar: [...new Set([...feitas, ...apagadas, ...tratadas()])] }, "fim", (m) => {
+      txt.textContent = m.texto;
+      barra.style.width = m.total ? `${(100 * m.feito) / m.total}%` : "0";
+    });
+  } catch (e) {
+    txt.textContent = e.message;
+    setTimeout(() => { if (!aDescarregar) painel.hidden = true; }, 10000);
+    return;
+  } finally { parar.hidden = true; aDescarregar = false; }
+  await enviarGuardados();
+}
+
+/** Importa para a conta o que está guardado no telemóvel. Só apaga a cópia do telemóvel depois de gravado. */
+async function enviarGuardados() {
+  if (aDescarregar) return;
+  const nomes = await nativo.guardados(), destino = guardado("nativoKart", "");
+  if (!nomes.length || !E.karts.some((k) => k.id === destino)) return;
+  aDescarregar = true;
+  try {
+    const painel = $("#progresso"), txt = $("#progressoTxt");
+    painel.hidden = false;
+    txt.textContent = "À espera da internet…";
+    if (db !== local && !(await nativo.haInternet())) {
+      txt.textContent = "Sem internet: ficou guardado no telemóvel e segue para a tua conta quando abrires a app com rede.";
+      return;
+    }
+    if (kartId !== destino) { kartId = destino; guardar("kart", kartId); desenhar(); }
+    const lidos = [];
+    for (const [i, n] of nomes.entries()) { txt.textContent = `A preparar ${i + 1}/${nomes.length}…`; lidos.push(await nativo.lerFicheiro(n)); }
+    if (!(await importar(lidos))) return;
+    const ids = nomes.map((n) => n.match(/^(a_\d+)\.(xrz|hrz)$/i)?.[1]).filter(Boolean);
+    guardar(chaveTratadas(), JSON.stringify([...new Set([...tratadas(), ...ids])]));
+    nativo.enviar("limpar", { nomes });
+  } finally { aDescarregar = false; }
+}
+
 async function importar(ficheiros, input) {
-  input.value = "";
+  let correuBem = false;
+  if (input) input.value = "";
   ficheiros = ficheiros.filter((f) => /\.(xrz|hrz|xri|csv)$|_odo_\.bin$/i.test(f.name));
   if (!ficheiros.length) return alert("Não encontrei ficheiros do registador (.xrz, .hrz, .xri, summary1.csv, _odo_.bin).");
   const painel = $("#progresso"), txt = $("#progressoTxt"), barra = $("#progressoBarra");
@@ -1139,11 +1211,13 @@ async function importar(ficheiros, input) {
     const nCont = r.contadores ? await gravarLeituras(r.contadores, "registador") : 0;
     txt.textContent = `Feito: ${nNovas} sessões novas ou atualizadas, ${nCont} leituras de contadores novas`
       + (curtas.length ? `, ${curtas.length} sessões curtas removidas.` : ".");
+    correuBem = true;
   } catch (e) {
     console.error(e);
     txt.textContent = "Erro ao importar: " + e.message;
   }
   setTimeout(() => (painel.hidden = true), 6000);
+  return correuBem;
 }
 
 /* ---------------------------------------------------------------- PWA */
