@@ -1,9 +1,13 @@
 package pt.kartgarage.app
 
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ContentValues
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
 import android.util.Base64
 import android.view.WindowManager
 import android.webkit.ValueCallback
@@ -15,6 +19,7 @@ import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
@@ -29,6 +34,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import kotlin.concurrent.thread
 
 /** Abre o site e dá-lhe o que o browser não consegue: falar com o registador por WiFi e entrar com a conta Google. */
@@ -115,8 +121,44 @@ class MainActivity : ComponentActivity() {
             // Apaga só a cópia no telemóvel, depois de o site a ter gravado. No registador nunca se apaga nada.
             "limpar" -> { val a = m.getJSONArray("nomes"); for (i in 0 until a.length()) a.getString(i).let { if (Registador.nomeSeguro(it)) File(pasta, it).delete() } }
             "entrar" -> entrar(m.getString("cliente"), r)
+            "partilhar", "guardarImagem" -> {
+                val cmd = m.getString("cmd")
+                val nome = m.getString("nome")
+                require(Registador.nomeSeguro(nome) && nome.endsWith(".jpg"))
+                val b64 = m.getString("b64")
+                thread {
+                    try {
+                        val dados = Base64.decode(b64, Base64.DEFAULT)
+                        if (cmd == "partilhar") partilhar(nome, dados) else guardarImagem(nome, dados)
+                        r.enviar(cmd)
+                    } catch (e: Exception) { r.erro(e) }
+                }
+            }
             "exportar" -> { aExportar = m.getString("texto"); exportar.launch(m.optString("nome", "kart-garage.json")) }
         }
+    }
+
+    /** Abre a janela de partilha do Android com a imagem. */
+    private fun partilhar(nome: String, dados: ByteArray) {
+        val dir = File(cacheDir, "partilha").apply { mkdirs() }
+        dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 86_400_000 }?.forEach { it.delete() }
+        val f = File(dir, nome).apply { writeBytes(dados) }
+        val uri = FileProvider.getUriForFile(this, "$packageName.partilha", f)
+        val envio = Intent(Intent.ACTION_SEND).setType("image/jpeg").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        envio.clipData = ClipData.newRawUri(null, uri) // para a pré-visualização também poder ler
+        runOnUiThread { startActivity(Intent.createChooser(envio, null)) }
+    }
+
+    /** Guarda a imagem no álbum Kart Garage. Não precisa de permissão: a app só mexe no que ela própria cria. */
+    private fun guardarImagem(nome: String, dados: ByteArray) {
+        val v = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, nome)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Kart Garage")
+        }
+        val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v)
+        val saida = uri?.let { contentResolver.openOutputStream(it) } ?: throw IOException("Não consegui guardar a imagem.")
+        saida.use { it.write(dados) }
     }
 
     private fun guardados() = pasta.list()?.filter { Registador.nomeSeguro(it) && !it.endsWith(".parte") }?.sorted().orEmpty()

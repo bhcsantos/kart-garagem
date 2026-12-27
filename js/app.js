@@ -2,12 +2,14 @@ import { configurado } from "./config.js";
 import { importarFicheiros, deB64, limparVel } from "./xrk.js";
 import * as meteo from "./meteo.js";
 import * as nativo from "./nativo.js";
+import * as partilha from "./partilha.js";
 import { APK, versaoInstalada, ultimaVersao } from "./versao.js";
 import {
   CONTADOR_BASE, TAREFAS_EXEMPLO, PLANOS, VERIFICACOES_SESSAO, ultimasLeituras, leituraBase, tarefasComEstado, resumoCustos,
 } from "./manutencao.js";
 
 let aBuscarMeteo = false, vistosGuardados = false;
+const VERSAO_PARTILHA = 18; // primeira versão da app Android que sabe partilhar e guardar imagens
 const MIN_VOLTAS = 3; // sessões com menos voltas são descartadas na importação
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -468,7 +470,7 @@ function detalhe(s, voltaSel = null) {
   const comVel = voltas.some((v) => v.vmax != null);
   el.innerHTML = `
     <div class="sess-cab">
-      <div class="sess-tit"><h2>${esc(s.pista || "Pista sem nome")}</h2><span class="muted">${diaSemana(s.data)} ${dPT(s.data)} · ${esc(s.hora?.slice(0, 5) || "")}</span></div>
+      <div class="sess-tit"><h2>${esc(s.pista || "Pista sem nome")}</h2><span class="muted">${diaSemana(s.data)} ${dPT(s.data)} · ${esc(s.hora?.slice(0, 5) || "")}</span>${soResumo(s) ? "" : '<button class="ghost btn-partilha" id="partilhar">Partilhar</button>'}</div>
       <div class="muted sess-sub">${esc(s.piloto || "")}${s.piloto ? " · " : ""}${esc(s.ficheiro || s.id)}</div>
       ${s.pistaAuto ? `<div class="muted sess-sub">O registador gravou ${esc(s.pistaRegistador || "sem pista")}; juntada a ${esc(s.pista)} ${s.pistaAuto === "gps" ? "pela localização" : "por ser a única pista com nome"}.</div>` : ""}
     </div>
@@ -494,7 +496,95 @@ function detalhe(s, voltaSel = null) {
       : soResumo(s) ? `<div class="row" style="margin-top:12px">${nativo.disponivel() ? '<button class="primary" id="completar">Descarregar do registador</button>' : '<span class="hint">Descarrega outra vez com a app Android, ou importa o ficheiro ' + esc(s.ficheiro || "") + ", para completar.</span>"}</div>`
       : `<div class="hint" style="margin-top:12px">Sem telemetria guardada. Volta a importar o ficheiro ${esc(s.ficheiro || "")}.xrz para a ver aqui.</div>`}`;
   if (s.temTelemetria) mostrarTelemetria(s, voltaSel, melhor);
+  if ($("#partilhar")) $("#partilhar").onclick = () => dialogoPartilha(s);
   if ($("#completar")) $("#completar").onclick = dialogoRegistador;
+}
+
+/* ---------------------------------------------------------------- partilhar */
+/** Junta o que aparece na imagem. [n]: número da volta, ou null para a sessão inteira. */
+async function imagemPara(s, n, comNome) {
+  const completas = (s.voltas || []).filter((v) => v.tipo === "completa");
+  const num = n ?? s.melhorVolta, volta = completas.find((v) => v.n === num);
+  let P = null;
+  if (s.temTelemetria) {
+    const T = await obterTelemetria(s.id).catch(() => null), tv = T?.voltas.find((v) => v.n === num);
+    if (tv) P = cortarVolta(T, tv);
+  }
+  const maxDe = (k) => P?.reduce((a, p) => Math.max(a, p[k]), 0);
+  const comum = {
+    titulo: s.pista || "Kart", tVolta, tracado: P, site: "bhcsantos.github.io/kart-garagem",
+    sub: [`${diaSemana(s.data)} ${dPT(s.data)}`, s.hora?.slice(0, 5), comNome ? s.piloto : ""].filter(Boolean).join(" · "),
+    meteo: s.meteo ? { icone: meteo.icone(s.meteo), temp: `${Math.round(s.meteo.temp)} °C`, texto: meteo.descricao(s.meteo) } : null,
+  };
+  if (n != null) {
+    const d = P?.[P.length - 1].d, melhor = n === s.melhorVolta;
+    return partilha.desenharImagem({ ...comum, rotulo: melhor ? "Melhor volta da sessão" : `Volta ${n}`, melhor, tempo: tVolta(volta.ms),
+      extra: melhor ? `Volta ${n} de ${s.nVoltas}` : `+${((volta.ms - s.melhorMs) / 1000).toFixed(3)} s para a melhor da sessão`,
+      quadros: [["Vel. máxima", P ? Math.round(maxDe("vel")) : volta.vmax && Math.round(volta.vmax), "km/h"], ["Vel. mínima", P && Math.round(Math.min(...P.map((p) => p.vel))), "km/h"],
+        ["Vel. média", d && Math.round((d / volta.ms) * 3600), "km/h"], ["Rotação máx.", P && maxDe("rpm") ? maxDe("rpm").toLocaleString("pt-PT") : null, "rpm"]]
+        .filter(([, v]) => v).map(([a, v, u]) => [a, String(v), u]),
+      grafico: P ? { tipo: "velocidade", pontos: P.map((p) => [p.d, p.vel]) } : null });
+  }
+  return partilha.desenharImagem({ ...comum, rotulo: "Melhor volta", melhor: true, tempo: tVolta(s.melhorMs), extra: s.melhorVolta != null ? `Volta ${s.melhorVolta} de ${s.nVoltas}` : "",
+    quadros: [["Voltas", s.nVoltas, ""], ["Média", s.mediaMs ? tVolta(s.mediaMs) : null, "s"], ["Vel. máxima", s.velMax ? Math.round(s.velMax) : null, "km/h"],
+      ["Em pista", s.duracaoMs ? Math.round(s.duracaoMs / 60000) : null, "min"]].filter(([, v]) => v).map(([a, v, u]) => [a, String(v), u]),
+    grafico: { tipo: "voltas", voltas: completas, melhorN: s.melhorVolta } });
+}
+
+function dialogoPartilha(s) {
+  const dlg = $("#dlg"), f = $("#dlgForm");
+  const completas = (s.voltas || []).filter((v) => v.tipo === "completa");
+  const inicial = telemEscolha.sid === s.id && completas.some((v) => v.n === telemEscolha.volta) ? telemEscolha.volta : s.melhorVolta;
+  f.innerHTML = `<h2>Partilhar</h2>
+    <div class="seg" id="ptTipo">${completas.length ? '<button type="button" class="on" data-t="volta">Volta</button>' : ""}<button type="button" class="${completas.length ? "" : "on"}" data-t="sessao">Sessão</button></div>
+    <select id="ptVolta" aria-label="Volta" ${completas.length ? "" : "hidden"}>${completas.map((v) => `<option value="${v.n}" ${v.n === inicial ? "selected" : ""}>Volta ${v.n} · ${tVolta(v.ms)}${v.n === s.melhorVolta ? " (melhor)" : ""}</option>`).join("")}</select>
+    ${s.piloto ? `<label class="row pt-nome"><input type="checkbox" id="ptNome" ${guardado("partilhaNome", "0") === "1" ? "checked" : ""}> Mostrar o nome do piloto</label>` : ""}
+    <div class="pt-ver"><img id="ptImg" alt="Imagem para partilhar"></div>
+    <p class="muted" id="ptMsg" role="status"></p>
+    <div class="actions"><button value="cancel" class="ghost">Fechar</button><button type="button" class="ghost" id="ptGuardar" disabled>Descarregar</button><button type="button" class="primary" id="ptEnviar" disabled>Partilhar</button></div>`;
+  f.onsubmit = null;
+  let blob = null, vez = 0, url = null;
+  const msg = (t) => { if ($("#ptMsg")) $("#ptMsg").textContent = t; };
+  const tipo = () => $("#ptTipo .on").dataset.t;
+  const nome = () => `kart-garage-${(s.pista || "").normalize("NFD").replace(/[^A-Za-z0-9]+/g, "").slice(0, 16).toLowerCase() || "pista"}-${s.data}-${tipo() === "volta" ? "volta" + $("#ptVolta").value : "sessao" + (s.hora || "").slice(0, 5).replace(":", "")}.jpg`;
+  // A imagem fica pronta antes do toque: o browser só deixa partilhar logo a seguir a um toque.
+  const refazer = async () => {
+    const eu = ++vez;
+    blob = null; $("#ptEnviar").disabled = $("#ptGuardar").disabled = true; msg("");
+    try {
+      const b = await partilha.paraJpeg(await imagemPara(s, tipo() === "volta" ? Number($("#ptVolta").value) : null, Boolean($("#ptNome")?.checked)));
+      if (eu !== vez || !$("#ptImg")) return;
+      blob = b;
+      if (url) URL.revokeObjectURL(url);
+      $("#ptImg").src = url = URL.createObjectURL(b);
+      $("#ptEnviar").disabled = $("#ptGuardar").disabled = false;
+    } catch (e) { console.error(e); if (eu === vez) msg("Não consegui criar a imagem: " + e.message); }
+  };
+  const naApp = async (cmd) => {
+    if (versaoInstalada() < VERSAO_PARTILHA) return msg("Para partilhar daqui, atualiza a app em Conta › App Android.");
+    try { await nativo.pedir(cmd, { nome: nome(), b64: await partilha.paraB64(blob) }, cmd); if (cmd === "guardarImagem") msg("Guardada nas imagens do telemóvel, no álbum Kart Garage."); }
+    catch (e) { msg(e.message); }
+  };
+  const descarregar = () => {
+    const a = Object.assign(document.createElement("a"), { href: url, download: nome() });
+    a.click(); msg("Imagem descarregada.");
+  };
+  $("#ptGuardar").onclick = () => (nativo.disponivel() ? naApp("guardarImagem") : descarregar());
+  $("#ptEnviar").onclick = async () => {
+    if (nativo.disponivel()) return naApp("partilhar");
+    const ficheiro = new File([blob], nome(), { type: "image/jpeg" });
+    if (!navigator.canShare?.({ files: [ficheiro] })) { descarregar(); return msg("Este browser não partilha imagens diretamente: ficou descarregada."); }
+    try { await navigator.share({ files: [ficheiro] }); } catch (e) { if (e.name !== "AbortError") msg("Não consegui partilhar. Podes descarregar a imagem."); }
+  };
+  f.querySelectorAll("#ptTipo button").forEach((b) => (b.onclick = () => {
+    f.querySelectorAll("#ptTipo button").forEach((x) => x.classList.toggle("on", x === b));
+    $("#ptVolta").hidden = tipo() !== "volta"; refazer();
+  }));
+  $("#ptVolta").onchange = refazer;
+  if ($("#ptNome")) $("#ptNome").onchange = (e) => { guardar("partilhaNome", e.target.checked ? "1" : "0"); refazer(); };
+  dlg.addEventListener("close", () => { vez++; if (url) URL.revokeObjectURL(url); }, { once: true });
+  dlg.showModal();
+  refazer();
 }
 
 /* ---------------------------------------------------------------- telemetria */
