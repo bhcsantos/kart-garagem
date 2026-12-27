@@ -69,8 +69,9 @@ export function desenharImagem(d) {
   else if (d.grafico?.voltas.length > 1) grafVoltas(c, d.grafico, G, texto, d.tVolta);
 
   // Assinatura
-  xadrez(c, M, 1284 + mais, 32, 32, 8);
-  texto("Kart EncheMais", M + 46, 1310 + mais, 28, { peso: 700 });
+  if (d.logo) c.drawImage(d.logo, M, 1276 + mais, 46, 46);
+  else xadrez(c, M, 1284 + mais, 32, 32, 8);
+  texto("Kart EncheMais", M + (d.logo ? 60 : 46), 1310 + mais, 28, { peso: 700 });
   texto(d.site, L - M, 1310 + mais, 24, { cor: COR.suave, lado: "right", max: 600 });
   return cv;
 }
