@@ -912,19 +912,61 @@ function grafico(voltas, melhor, W = 560) {
 }
 
 /* ---------------------------------------------------------------- contadores */
+let diaLeituras; // dia aberto no histórico: undefined = o mais recente, null = nenhum
+
+/** Junta os contadores lidos no mesmo momento: uma linha por leitura, com o total e os parciais (os iguais ficam juntos). */
+function leiturasPorDia(lista) {
+  const momentos = new Map();
+  for (const c of [...lista].sort((a, b) => a.em.localeCompare(b.em) || a.nome.localeCompare(b.nome))) {
+    const chave = `${c.em}|${c.origem}`;
+    if (!momentos.has(chave)) momentos.set(chave, { em: c.em, origem: c.origem, total: null, parciais: [] });
+    const m = momentos.get(chave);
+    if (c.nome === CONTADOR_BASE) { m.total = c; continue; }
+    const igual = m.parciais.find((p) => p.segundos === c.segundos && p.metros === c.metros);
+    if (igual) igual.nomes.push(c.nome); else m.parciais.push({ segundos: c.segundos, metros: c.metros, nomes: [c.nome] });
+  }
+  const dias = [];
+  let antes = null; // último total do dia anterior, para saber quanto o motor andou em cada dia
+  for (const m of momentos.values()) {
+    const data = m.em.slice(0, 10);
+    let d = dias[dias.length - 1];
+    if (d?.data !== data) { antes = d?.fim ?? antes; dias.push(d = { data, leituras: [], inicio: antes, fim: null }); }
+    d.leituras.unshift(m);
+    if (m.total) { d.inicio ??= m.total; d.fim = m.total; }
+  }
+  return dias.reverse();
+}
+/** ["Usr 1","Usr 2","Usr 3"] -> "Usr 1–3"; os que não são seguidos ficam separados por vírgulas. */
+const nomesParciais = (n) => {
+  const k = n.map((x) => Number(x.match(/^Usr (\d)$/)?.[1]));
+  return n.length > 1 && k.every((x, i) => x && (!i || x === k[i - 1] + 1)) ? `Usr ${k[0]}–${k[k.length - 1]}` : n.join(", ");
+};
+
 vistas.contadores = (el) => {
   if (!kartId) return semKart(el);
   const leit = Object.values(ultimasLeituras(E.contadores, kartId)).sort((a, b) => a.nome.localeCompare(b.nome));
-  const hist = doKart(E.contadores).sort((a, b) => b.em.localeCompare(a.em) || a.nome.localeCompare(b.nome)).slice(0, 300);
+  const dias = leiturasPorDia(doKart(E.contadores)).slice(0, 200);
+  if (diaLeituras === undefined || (diaLeituras && !dias.some((d) => d.data === diaLeituras))) diaLeituras = dias[0]?.data;
+  const valor = (c, nota = "") => `<strong>${hm(c.segundos)}</strong><div class="muted peq">${km(c.metros)} km${nota}</div>`;
   el.innerHTML = `
     <div class="head"><h2>Contadores</h2><span class="spacer"></span><button class="ghost" id="leituraManual">Inserir leitura manual</button></div>
     <div class="grid kpis">${leit.map((c) => `<div class="card kpi"><h3>${esc(c.nome === CONTADOR_BASE ? "Total (System)" : c.nome)}</h3>
       <div class="v">${hm(c.segundos)}</div><div class="s">${km(c.metros)} km · ${c.origem === "manual" ? "manual" : "registador"} · ${dPT(c.em)}</div></div>`).join("")
       || '<div class="card empty">Sem leituras. Importa o ficheiro de contadores ou insere à mão.</div>'}</div>
-    <div class="card"><h3>Histórico de leituras</h3><table><thead><tr><th>Data</th><th>Contador</th><th class="n">Horas</th><th class="n">Km</th><th class="hide-m">Origem</th></tr></thead><tbody>
-    ${hist.map((h) => `<tr><td>${esc(h.em.replace("T", " ").slice(0, 16))}</td><td>${esc(h.nome)}</td><td class="n">${hm(h.segundos)}</td><td class="n">${km(h.metros)}</td><td class="muted hide-m">${esc(h.origem)}</td></tr>`).join("")}
+    <div class="card"><h3>Histórico de leituras</h3><table class="leituras"><thead><tr><th>Hora</th><th class="n">Total</th><th class="n">Parciais</th></tr></thead><tbody>
+    ${dias.map((d) => {
+      const aberto = d.data === diaLeituras, s = d.fim ? d.fim.segundos - d.inicio.segundos : 0, m = d.fim ? d.fim.metros - d.inicio.metros : 0, n = d.leituras.length;
+      return `<tr class="dia ${aberto ? "aberto" : ""}" data-dia="${esc(d.data)}"><td colspan="3"><span class="chev"></span><strong>${diaSemana(d.data)} ${dPT(d.data)}</strong><span class="muted"> · ${n} ${n === 1 ? "leitura" : "leituras"}${s >= 60 ? ` · motor +${hm(s)}` : ""}${m > 0 ? ` · +${km(m)} km` : ""}</span></td></tr>`
+        + d.leituras.map((l) => `<tr data-de="${esc(d.data)}" ${aberto ? "" : "hidden"}><td>${esc(l.em.slice(11, 16) || "—")}${l.origem === "manual" ? '<div class="muted peq">manual</div>' : ""}</td>
+          <td class="n">${l.total ? valor(l.total) : "—"}</td><td class="n">${l.parciais.map((p) => valor(p, ` · ${esc(nomesParciais(p.nomes))}`)).join("") || "—"}</td></tr>`).join("");
+    }).join("")}
     </tbody></table>
-    <div class="hint">As manutenções contam a partir do contador <strong>System</strong> (total do aparelho, não se reinicia). Unidades deduzidas do ficheiro (segundos e metros): confirma com o menu Contadores do aparelho.</div></div>`;
+    <div class="hint">O “+” de cada dia é o que o motor andou desde a última leitura do dia anterior com leituras. As manutenções contam a partir do contador <strong>System</strong> (total do aparelho, não se reinicia). Unidades deduzidas do ficheiro (segundos e metros): confirma com o menu Contadores do aparelho.</div></div>`;
+  el.querySelectorAll(".leituras tr.dia").forEach((r) => (r.onclick = () => {
+    diaLeituras = r.dataset.dia === diaLeituras ? null : r.dataset.dia;
+    el.querySelectorAll(".leituras tr.dia").forEach((x) => x.classList.toggle("aberto", x.dataset.dia === diaLeituras));
+    el.querySelectorAll(".leituras tr[data-de]").forEach((x) => { x.hidden = x.dataset.de !== diaLeituras; });
+  }));
   $("#leituraManual").onclick = () => dialogo("Leitura manual do contador", `
     <label>Contador</label><select name="nome"><option>System</option><option>Usr 1</option><option>Usr 2</option><option>Usr 3</option><option>Usr 4</option></select>
     <div class="f2"><div><label>Horas (ex.: 185.4)</label><input name="horas" type="number" step="0.01" required></div>
