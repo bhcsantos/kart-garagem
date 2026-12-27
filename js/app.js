@@ -502,7 +502,7 @@ function detalhe(s, voltaSel = null) {
 
 /* ---------------------------------------------------------------- partilhar */
 /** Junta o que aparece na imagem. [n]: número da volta, ou null para a sessão inteira. */
-async function imagemPara(s, n, comNome) {
+async function imagemPara(s, n, comNome, historia) {
   const completas = (s.voltas || []).filter((v) => v.tipo === "completa");
   const num = n ?? s.melhorVolta, volta = completas.find((v) => v.n === num);
   let P = null;
@@ -512,7 +512,7 @@ async function imagemPara(s, n, comNome) {
   }
   const maxDe = (k) => P?.reduce((a, p) => Math.max(a, p[k]), 0);
   const comum = {
-    titulo: s.pista || "Kart", tVolta, tracado: P, site: "bhcsantos.github.io/kart-garagem",
+    historia, titulo: s.pista || "Kart", tVolta, tracado: P, site: "bhcsantos.github.io/kart-garagem",
     sub: [`${diaSemana(s.data)} ${dPT(s.data)}`, s.hora?.slice(0, 5), comNome ? s.piloto : ""].filter(Boolean).join(" · "),
     meteo: s.meteo ? { icone: meteo.icone(s.meteo), temp: `${Math.round(s.meteo.temp)} °C`, texto: meteo.descricao(s.meteo) } : null,
   };
@@ -537,26 +537,28 @@ function dialogoPartilha(s) {
   const inicial = telemEscolha.sid === s.id && completas.some((v) => v.n === telemEscolha.volta) ? telemEscolha.volta : s.melhorVolta;
   f.innerHTML = `<h2>Partilhar</h2>
     <div class="seg" id="ptTipo">${completas.length ? '<button type="button" class="on" data-t="volta">Volta</button>' : ""}<button type="button" class="${completas.length ? "" : "on"}" data-t="sessao">Sessão</button></div>
+    <div class="seg" id="ptFormato" role="group" aria-label="Formato">${[["publicacao", "Publicação"], ["historia", "História"]].map(([k, t]) => `<button type="button" class="${guardado("partilhaFormato", "publicacao") === k ? "on" : ""}" data-f="${k}">${t}</button>`).join("")}</div>
     <select id="ptVolta" aria-label="Volta" ${completas.length ? "" : "hidden"}>${completas.map((v) => `<option value="${v.n}" ${v.n === inicial ? "selected" : ""}>Volta ${v.n} · ${tVolta(v.ms)}${v.n === s.melhorVolta ? " (melhor)" : ""}</option>`).join("")}</select>
     ${s.piloto ? `<label class="row pt-nome"><input type="checkbox" id="ptNome" ${guardado("partilhaNome", "0") === "1" ? "checked" : ""}> Mostrar o nome do piloto</label>` : ""}
-    <div class="pt-ver"><img id="ptImg" alt="Imagem para partilhar"></div>
+    <div class="pt-ver"><img id="ptImg" alt="Imagem para partilhar" hidden></div>
     <p class="muted" id="ptMsg" role="status"></p>
     <div class="actions"><button value="cancel" class="ghost">Fechar</button><button type="button" class="ghost" id="ptGuardar" disabled>Descarregar</button><button type="button" class="primary" id="ptEnviar" disabled>Partilhar</button></div>`;
   f.onsubmit = null;
   let blob = null, vez = 0, url = null;
   const msg = (t) => { if ($("#ptMsg")) $("#ptMsg").textContent = t; };
   const tipo = () => $("#ptTipo .on").dataset.t;
-  const nome = () => `kart-garage-${(s.pista || "").normalize("NFD").replace(/[^A-Za-z0-9]+/g, "").slice(0, 16).toLowerCase() || "pista"}-${s.data}-${tipo() === "volta" ? "volta" + $("#ptVolta").value : "sessao" + (s.hora || "").slice(0, 5).replace(":", "")}.jpg`;
+  const historia = () => $("#ptFormato .on").dataset.f === "historia";
+  const nome = () => `kart-garage-${(s.pista || "").normalize("NFD").replace(/[^A-Za-z0-9]+/g, "").slice(0, 16).toLowerCase() || "pista"}-${s.data}-${tipo() === "volta" ? "volta" + $("#ptVolta").value : "sessao" + (s.hora || "").slice(0, 5).replace(":", "")}${historia() ? "-historia" : ""}.jpg`;
   // A imagem fica pronta antes do toque: o browser só deixa partilhar logo a seguir a um toque.
   const refazer = async () => {
     const eu = ++vez;
-    blob = null; $("#ptEnviar").disabled = $("#ptGuardar").disabled = true; msg("");
+    blob = null; $("#ptEnviar").disabled = $("#ptGuardar").disabled = true; msg("A criar a imagem…");
     try {
-      const b = await partilha.paraJpeg(await imagemPara(s, tipo() === "volta" ? Number($("#ptVolta").value) : null, Boolean($("#ptNome")?.checked)));
+      const b = await partilha.paraJpeg(await imagemPara(s, tipo() === "volta" ? Number($("#ptVolta").value) : null, Boolean($("#ptNome")?.checked), historia()));
       if (eu !== vez || !$("#ptImg")) return;
       blob = b;
       if (url) URL.revokeObjectURL(url);
-      $("#ptImg").src = url = URL.createObjectURL(b);
+      $("#ptImg").src = url = URL.createObjectURL(b); $("#ptImg").hidden = false; msg("");
       $("#ptEnviar").disabled = $("#ptGuardar").disabled = false;
     } catch (e) { console.error(e); if (eu === vez) msg("Não consegui criar a imagem: " + e.message); }
   };
@@ -579,6 +581,10 @@ function dialogoPartilha(s) {
   f.querySelectorAll("#ptTipo button").forEach((b) => (b.onclick = () => {
     f.querySelectorAll("#ptTipo button").forEach((x) => x.classList.toggle("on", x === b));
     $("#ptVolta").hidden = tipo() !== "volta"; refazer();
+  }));
+  f.querySelectorAll("#ptFormato button").forEach((b) => (b.onclick = () => {
+    f.querySelectorAll("#ptFormato button").forEach((x) => x.classList.toggle("on", x === b));
+    guardar("partilhaFormato", b.dataset.f); refazer();
   }));
   $("#ptVolta").onchange = refazer;
   if ($("#ptNome")) $("#ptNome").onchange = (e) => { guardar("partilhaNome", e.target.checked ? "1" : "0"); refazer(); };

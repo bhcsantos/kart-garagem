@@ -327,3 +327,5 @@ a.btn.ghost { color: inherit; }
 .pt-nome input { width: auto; }
 .pt-ver { margin-top: 12px; text-align: center; min-height: 120px; }
 .pt-ver img { max-width: 100%; max-height: 52vh; border-radius: 12px; border: 1px solid var(--line); }
+#ptTipo { margin-right: 6px; }
+#ptFormato { margin-top: 8px; }

@@ -1,15 +1,17 @@
-// Imagem para partilhar (JPEG 1080×1350) de uma volta ou de uma sessão. Desenhada no aparelho: nada sai daqui
+// Imagem para partilhar (JPEG) de uma volta ou de uma sessão: publicação (1080×1350) ou história (1080×1920). Desenhada no aparelho: nada sai daqui
 // sem a pessoa a partilhar.
 
-const L = 1080, A = 1350, M = 72; // largura, altura, margem
+const L = 1080, M = 72; // largura, margem
 const COR = { tinta: "#e8ebef", suave: "#98a2ad", linha: "#2a323c", destaque: "#22a3c4", ok: "#4ade80", aviso: "#fbbf24", painel: "rgba(255,255,255,.055)" };
 const FONTE = '"Segoe UI", system-ui, -apple-system, Roboto, sans-serif';
 
 /**
  * d: { titulo, sub, rotulo, tempo, melhor, extra, quadros: [[nome, valor, unidade]], tracado: [{x, y, vel}],
- *      grafico: { tipo: "velocidade", pontos: [[x, y]] } | { tipo: "voltas", voltas: [{n, ms}], melhorN }, tVolta, meteo, site }
+ *      grafico: { tipo: "velocidade", pontos: [[x, y]] } | { tipo: "voltas", voltas: [{n, ms}], melhorN }, tVolta, meteo, site, historia }
  */
 export function desenharImagem(d) {
+  // Na história, o Instagram tapa cerca de 250 px em cima e 340 em baixo: o conteúdo fica entre os dois.
+  const A = d.historia ? 1920 : 1350, desce = d.historia ? 175 : 0, mais = d.historia ? 90 : 0;
   const cv = Object.assign(document.createElement("canvas"), { width: L, height: A });
   const c = cv.getContext("2d");
   const letra = (px, peso = 400) => (c.font = `${peso} ${px}px ${FONTE}`);
@@ -26,10 +28,12 @@ export function desenharImagem(d) {
   const g = c.createLinearGradient(0, 0, L, A);
   g.addColorStop(0, "#0d1014"); g.addColorStop(1, "#11222b");
   c.fillStyle = g; c.fillRect(0, 0, L, A);
-  const br = c.createRadialGradient(760, 700, 40, 760, 700, 560);
+  const br = c.createRadialGradient(760, 700 + desce, 40, 760, 700 + desce, 560);
   br.addColorStop(0, "rgba(34,163,196,.20)"); br.addColorStop(1, "rgba(34,163,196,0)");
   c.fillStyle = br; c.fillRect(0, 0, L, A);
   xadrez(c, 0, 0, L, 24);
+  if (d.historia) xadrez(c, 0, A - 24, L, 24);
+  c.translate(0, desce);
 
   // Cabeçalho
   texto(d.titulo, M, 142, 72, { peso: 800, max: d.meteo ? 640 : L - 2 * M });
@@ -45,7 +49,7 @@ export function desenharImagem(d) {
   if (d.extra) texto(d.extra, M, 504, 32, { cor: COR.suave });
 
   // Quadros à esquerda e traçado à direita; sem telemetria, os quadros ocupam a largura toda
-  const comMapa = d.tracado?.length > 20, topo = 548, alto = 440;
+  const comMapa = d.tracado?.length > 20, topo = 548, alto = 440 + mais;
   const cols = comMapa ? 1 : 2, vao = 16, lin = Math.ceil(d.quadros.length / cols);
   const qw = comMapa ? 300 : (L - 2 * M - vao) / 2, qh = (alto - vao * (lin - 1)) / lin;
   d.quadros.forEach(([nome, valor, un], i) => {
@@ -59,14 +63,14 @@ export function desenharImagem(d) {
   if (comMapa) mapa(c, d.tracado, M + qw + 50, topo + 10, L - 2 * M - qw - 60, alto - 70, texto);
 
   // Gráfico em baixo
-  const G = { x: M, y: 1068, w: L - 2 * M, h: 170 };
+  const G = { x: M, y: 1068 + mais, w: L - 2 * M, h: 170 };
   if (d.grafico?.tipo === "velocidade") grafVelocidade(c, d.grafico.pontos, G, texto);
   else if (d.grafico?.voltas.length > 1) grafVoltas(c, d.grafico, G, texto, d.tVolta);
 
   // Assinatura
-  xadrez(c, M, 1284, 32, 32, 8);
-  texto("Kart Garage", M + 46, 1310, 28, { peso: 700 });
-  texto(d.site, L - M, 1310, 24, { cor: COR.suave, lado: "right", max: 600 });
+  xadrez(c, M, 1284 + mais, 32, 32, 8);
+  texto("Kart Garage", M + 46, 1310 + mais, 28, { peso: 700 });
+  texto(d.site, L - M, 1310 + mais, 24, { cor: COR.suave, lado: "right", max: 600 });
   return cv;
 }
 
