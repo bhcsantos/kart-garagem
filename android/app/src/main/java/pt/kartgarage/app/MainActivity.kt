@@ -66,7 +66,7 @@ class MainActivity : ComponentActivity() {
         web.settings.userAgentString += " KartGarage/" + packageManager.getPackageInfo(packageName, 0).longVersionCode
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
-                if (!req.isForMainFrame || (req.url.scheme == "https" && req.url.host == ANFITRIAO)) return false
+                if (!req.isForMainFrame || (req.url.scheme == "https" && req.url.host in ANFITRIOES)) return false
                 try { startActivity(Intent(Intent.ACTION_VIEW, req.url)) } catch (_: Exception) {}
                 return true
             }
@@ -84,14 +84,16 @@ class MainActivity : ComponentActivity() {
         }
         // A ponte só existe para as páginas deste site; nenhuma outra origem a vê.
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
-            WebViewCompat.addWebMessageListener(web, "KartNativo", setOf("https://$ANFITRIAO")) { _, msg, _, principal, resposta ->
+            WebViewCompat.addWebMessageListener(web, "KartNativo", ANFITRIOES.map { "https://$it" }.toSet()) { _, msg, origem, principal, resposta ->
+                // O site já respondeu no endereço novo: daqui em diante abre logo esse (o antigo só redireciona, e isso precisa de rede).
+                if (principal && origem.host == NOVO) getPreferences(MODE_PRIVATE).edit().putBoolean("novo", true).apply()
                 if (principal) try { tratar(JSONObject(msg.data ?: "{}"), resposta) } catch (e: Exception) { resposta.erro(e) }
             }
         }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() { if (web.canGoBack()) web.goBack() else moveTaskToBack(true) }
         })
-        web.loadUrl(SITE)
+        web.loadUrl(if (getPreferences(MODE_PRIVATE).getBoolean("novo", false)) "https://$NOVO/" else SITE)
     }
 
     override fun onDestroy() { descarga?.close(); web.destroy(); super.onDestroy() }
@@ -196,6 +198,8 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val ANFITRIAO = "bhcsantos.github.io"
+        const val NOVO = "kart.enchemais.pt"
+        val ANFITRIOES = setOf(ANFITRIAO, NOVO)
         const val SITE = "https://$ANFITRIAO/kart-garagem/"
         const val SEM_REDE = """<meta name="viewport" content="width=device-width"><body style="background:#111418;color:#e5e7eb;font:17px sans-serif;padding:32px;text-align:center">
             <h2>Sem ligação à internet</h2><p>A primeira abertura precisa de rede. Depois disso a app também abre sem rede.</p>

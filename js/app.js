@@ -512,7 +512,7 @@ async function imagemPara(s, n, comNome, historia) {
   }
   const maxDe = (k) => P?.reduce((a, p) => Math.max(a, p[k]), 0);
   const comum = {
-    historia, titulo: s.pista || "Kart", tVolta, tracado: P, site: "bhcsantos.github.io/kart-garagem",
+    historia, titulo: s.pista || "Kart", tVolta, tracado: P, site: (location.host + location.pathname).replace(/\/([^/]*\.html)?$/, ""),
     sub: [`${diaSemana(s.data)} ${dPT(s.data)}`, s.hora?.slice(0, 5), comNome ? s.piloto : ""].filter(Boolean).join(" · "),
     meteo: s.meteo ? { icone: meteo.icone(s.meteo), temp: `${Math.round(s.meteo.temp)} °C`, texto: meteo.descricao(s.meteo) } : null,
   };

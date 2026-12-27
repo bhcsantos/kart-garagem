@@ -1,5 +1,5 @@
 // Service worker simples: rede primeiro, cache como reserva (para abrir sem rede na pista).
-const CACHE = "kart-garagem-v41";
+const CACHE = "kart-garagem-v42";
 const BASE = ["./", "index.html", "css/style.css", "js/app.js", "js/config.js", "js/db.js", "js/db-local.js","js/xrk.js", "js/meteo.js", "js/nativo.js", "js/partilha.js", "js/versao.js", "app.html", "js/manutencao.js", "icon.svg", "manifest.webmanifest"];
 
 self.addEventListener("install", (e) => {
@@ -17,6 +17,8 @@ self.addEventListener("fetch", (e) => {
   e.respondWith(
     pedido
       .then((r) => {
+        // O site mudou de endereço: uma página não pode receber uma resposta já redirecionada, por isso manda-se lá o browser.
+        if (r.redirected && new URL(r.url).origin !== url.origin) return e.request.mode === "navigate" ? Response.redirect(r.url) : r;
         if (r.ok) { const copia = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copia)); }
         return r;
       })
