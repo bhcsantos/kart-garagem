@@ -56,7 +56,7 @@ class Descarga(private val ctx: Context, private val pasta: File) : Closeable {
                     if (cancelado) throw IOException("Cancelado.")
                     if (e is SemWifi && (e.recusado || totalGeral == 0L)) throw e
                     aLer?.let { falhasDe.merge(it, 1, Int::plus) }
-                    if (System.nanoTime() - ultimoAvanco > DESISTIR) throw IOException("O registador não responde há 5 minutos. Confirma que está ligado e perto do telemóvel.", e)
+                    if (System.nanoTime() - ultimoAvanco > DESISTIR) throw IOException("O registador não responde há 5 minutos. Confirma que está ligado e perto do telemóvel, desliga e volta a ligar o WiFi e tenta outra vez.", e)
                     estado("A ligação parou. A tentar outra vez… Aproxima o telemóvel do registador.", totalGeral - emFalta, totalGeral)
                     repeat(10) { if (!cancelado) Thread.sleep(200) }
                 } finally { reg?.close() }
@@ -126,7 +126,7 @@ class Descarga(private val ctx: Context, private val pasta: File) : Closeable {
         var espera = if (redeDoTelemovel && rede == null) 75 else 0
         while (ligadas.none { it.second == 2 } && espera-- > 0 && !cancelado) { Thread.sleep(200); ligadas = redesJaLigadas() }
         val certa = rede ?: ligadas.firstOrNull { it.second == 2 }?.first
-        if (certa != null && falhasRede < 3) {
+        if (certa != null && (rede == null || falhasRede < 3)) { // a ligação feita pela pessoa nunca se troca
             if (rede == null) redeDoTelemovel = true
             diz(if (redeDoTelemovel) "Já estás no WiFi do registador. A ligar…" else "A ligar ao registador…")
             falhasRede++
