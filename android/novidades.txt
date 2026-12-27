@@ -1,1 +1,1 @@
-Se a ligação ao registador parar, a app volta a tentar sozinha e continua onde ia.
+A descarga insiste até trazer tudo, e um ficheiro com problemas já não prende os outros.

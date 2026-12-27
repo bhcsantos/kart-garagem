@@ -317,3 +317,4 @@ table.leit td.mais { font-weight: 700; }
 a.btn { display: inline-block; text-decoration: none; }
 a.btn.primary, .doc a.btn.primary { color: var(--accent-ink); }
 a.btn.ghost { color: inherit; }
+.falta { font-size: 12px; color: var(--warn); }

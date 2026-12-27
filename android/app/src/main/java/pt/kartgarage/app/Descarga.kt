@@ -34,28 +34,30 @@ class Descarga(private val ctx: Context, private val pasta: File) : Closeable {
     @Volatile private var aEspera: CompletableFuture<Network>? = null
     private val parciais = HashMap<String, Registador.Parcial>()
     private val pedidas = LinkedHashSet<String>()
-    private var recebidos = 0L
+    private val falhasDe = HashMap<String, Int>()
+    private var aLer: String? = null
+    private var ultimoAvanco = 0L // System.nanoTime() da última vez que chegou alguma coisa
     private var totalGeral = 0L
 
-    /** Vai tentando até trazer tudo. Para se cancelarem, se não houver WiFi do registador ou se ele deixar mesmo de responder. */
+    /** Vai tentando até trazer tudo. Só para se cancelarem, se não houver WiFi do registador ou ao fim de [DESISTIR] sem chegar nada. */
     fun correr(saltar: Set<String>, minVoltas: Int, estado: (String, Long, Long) -> Unit): Resultado {
         // Sem poupança de energia no WiFi enquanto descarrega: é uma causa comum de pausas na ligação.
         @Suppress("DEPRECATION")
         val trinco = try {
             ctx.getSystemService(WifiManager::class.java).createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "kartgarage").apply { setReferenceCounted(false); acquire() }
         } catch (_: Exception) { null }
-        var falhas = 0
+        ultimoAvanco = System.nanoTime()
         try {
             while (true) {
-                val antes = recebidos
+                aLer = null
                 try {
                     return umaVez(saltar, minVoltas, estado)
                 } catch (e: IOException) {
                     if (cancelado) throw IOException("Cancelado.")
                     if (e is SemWifi && (e.recusado || totalGeral == 0L)) throw e
-                    falhas = if (recebidos > antes) 1 else falhas + 1
-                    if (falhas >= 8) throw IOException("O registador deixou de responder. Confirma que está ligado e perto do telemóvel.", e)
-                    estado("A ligação parou. A tentar outra vez…", totalGeral - emFalta, totalGeral)
+                    aLer?.let { falhasDe.merge(it, 1, Int::plus) }
+                    if (System.nanoTime() - ultimoAvanco > DESISTIR) throw IOException("O registador não responde há 5 minutos. Confirma que está ligado e perto do telemóvel.", e)
+                    estado("A ligação parou. A tentar outra vez… Aproxima o telemóvel do registador.", totalGeral - emFalta, totalGeral)
                     repeat(10) { if (!cancelado) Thread.sleep(200) }
                 } finally { reg?.close() }
             }
@@ -82,28 +84,30 @@ class Descarga(private val ctx: Context, private val pasta: File) : Closeable {
             guardar(it.nome, csv)
             curtas = Registador.curtas(String(csv, Charsets.ISO_8859_1), lista, minVoltas)
         }
-        // As mais recentes primeiro: se a ligação for fraca, chega antes o que interessa mais.
+        // As mais recentes primeiro; as que já falharam vão para o fim, para não prenderem as outras.
         val quero = lista.filter { e ->
             val id = Registador.idSessao(e.nome)
             Registador.nomeSeguro(e.nome) && e.tamanho > 0 && when {
                 id == null || id in saltar || id in curtas -> false
                 else -> File(pasta, e.nome).length() != e.tamanho.toLong()
             }
-        }.sortedWith(compareByDescending<Registador.Entrada> { Registador.idSessao(it.nome) }.thenBy { it.nome })
+        }.sortedWith(compareBy<Registador.Entrada> { falhasDe[it.nome] ?: 0 }.thenByDescending { Registador.idSessao(it.nome) }.thenBy { it.nome })
         quero.forEach { pedidas += Registador.idSessao(it.nome)!! }
         emFalta = quero.sumOf { it.tamanho.toLong() }
         totalGeral = maxOf(totalGeral, emFalta)
         for (e in quero) {
             val txt = "A descarregar sessão ${pedidas.indexOf(Registador.idSessao(e.nome)) + 1} de ${pedidas.size}"
             val parcial = parciais.getOrPut(e.nome) { Registador.Parcial() }
+            aLer = e.nome
             var ultimo = parcial.feito.toLong()
             estado(txt, totalGeral - emFalta + ultimo, totalGeral)
             val dados = r.ler("1:/mem/" + e.nome, parcial) { n, _ ->
-                recebidos++
+                ultimoAvanco = System.nanoTime()
                 if (n - ultimo > 40_000) { ultimo = n.toLong(); estado(txt, totalGeral - emFalta + n, totalGeral) }
             }
             guardar(e.nome, dados)
             parciais.remove(e.nome)
+            aLer = null
             emFalta -= e.tamanho
         }
         return Resultado(pedidas.size, lista.mapNotNull { Registador.idSessao(it.nome) }.distinct().size, r.serie)
@@ -186,4 +190,6 @@ class Descarga(private val ctx: Context, private val pasta: File) : Closeable {
     }
 
     override fun close() { cancelado = true; aEspera?.completeExceptionally(IOException("Cancelado.")); reg?.close() }
+
+    private companion object { const val DESISTIR = 300_000_000_000L } // 5 minutos
 }

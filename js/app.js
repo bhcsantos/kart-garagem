@@ -37,6 +37,9 @@ let kartId = guardado("kart", "");
 let separador = guardado("tab", "painel");
 let sessaoSel = null;
 
+/** Só chegou o resumo do registador: o ficheiro com as voltas ainda não foi lido. */
+const soResumo = (s) => !s.temDados && !s.telemVer && !(s.voltas || []).length && (s.nVoltas || 0) >= MIN_VOLTAS;
+
 /* ---------------------------------------------------------------- arranque */
 // Sem Firebase configurado, ou se o utilizador escolheu "Experimentar sem conta",
 // os dados ficam só neste browser (db-local.js).
@@ -349,7 +352,7 @@ function tabelaSessoes(lista) {
     const melhorDia = tempos.length ? Math.min(...tempos) : null;
     return `<tr class="dia ${aberto ? "aberto" : ""}" data-dia="${esc(data)}"><td colspan="4"><span class="chev"></span><strong>${diaSemana(data)} ${dPT(data)}</strong> · ${esc(pistas || "—")}
         <span class="muted">· ${ss.length} ${ss.length === 1 ? "sessão" : "sessões"}${melhorDia ? " · melhor " + tVolta(melhorDia) : ""}</span></td></tr>`
-      + ss.map((s) => `<tr class="click ${s.id === sessaoSel ? "sel" : ""}" data-sid="${s.id}" data-de="${esc(data)}" ${aberto ? "" : "hidden"}><td>${esc(s.hora?.slice(0, 5) || "—")}</td>
+      + ss.map((s) => `<tr class="click ${s.id === sessaoSel ? "sel" : ""}" data-sid="${s.id}" data-de="${esc(data)}" ${aberto ? "" : "hidden"}><td>${esc(s.hora?.slice(0, 5) || "—")}${soResumo(s) ? '<div class="muted falta">faltam as voltas</div>' : ""}</td>
         <td class="n">${s.nVoltas}</td><td class="n ${s.melhorMs && s.melhorMs === melhorDia ? "best" : ""}"><strong>${tVolta(s.melhorMs)}</strong></td><td class="n muted hide-m">${tVolta(s.mediaMs)}</td></tr>`).join("");
   }).join("");
   return `<table class="sessoes"><thead><tr><th>Entrada</th><th class="n">Voltas</th><th class="n">Melhor</th><th class="n hide-m">Média</th></tr></thead><tbody>${corpo}</tbody></table>`;
@@ -466,11 +469,13 @@ function detalhe(s, voltaSel = null) {
       <td class="n">${melhor && v.tipo === "completa" ? (v.ms === melhor.ms ? "melhor" : "+" + ((v.ms - melhor.ms) / 1000).toFixed(3)) : ""}</td>
       ${comVel ? `<td class="n">${v.vmax != null ? Math.round(v.vmax) : ""}</td><td class="n hide-m">${v.vmin != null ? Math.round(v.vmin) : ""}</td><td class="n hide-m">${v.rpmMax ? v.rpmMax.toLocaleString("pt-PT") : ""}</td>` : ""}
       <td class="kind">${v.tipo === "removida" ? "removida" : v.tipo === "saida" ? "entrada" : v.tipo === "entrada" ? "saída" : ""}</td></tr>`).join("")
-      || '<tr><td colspan="7" class="muted">Sem voltas registadas (sessão curta ou sem dados).</td></tr>'}
+      || `<tr><td colspan="7" class="muted" style="white-space:normal">${soResumo(s) ? "Só chegou o resumo desta sessão. As voltas continuam no registador." : "Sem voltas registadas (sessão curta ou sem dados)."}</td></tr>`}
     </tbody></table>
     ${s.temTelemetria ? '<div id="telem" class="telem"><div class="muted">A carregar a telemetria…</div></div>'
+      : soResumo(s) ? `<div class="row" style="margin-top:12px">${nativo.disponivel() ? '<button class="primary" id="completar">Descarregar do registador</button>' : '<span class="hint">Descarrega outra vez com a app Android, ou importa o ficheiro ' + esc(s.ficheiro || "") + ", para completar.</span>"}</div>`
       : `<div class="hint" style="margin-top:12px">Sem telemetria guardada. Volta a importar o ficheiro ${esc(s.ficheiro || "")}.xrz para a ver aqui.</div>`}`;
   if (s.temTelemetria) mostrarTelemetria(s, voltaSel, melhor);
+  if ($("#completar")) $("#completar").onclick = dialogoRegistador;
 }
 
 /* ---------------------------------------------------------------- telemetria */
@@ -1160,9 +1165,12 @@ async function descarregarRegistador() {
   // Não volta a descarregar o que a conta já tem completo, o que foi apagado aqui, nem o que já foi visto.
   const feitas = doKart(E.sessoes).filter((s) => (s.telemVer || 0) >= TELEM_VER).map((s) => s.ficheiro || s.id.slice(kartId.length + 1));
   const apagadas = E.karts.find((k) => k.id === kartId)?.ficheirosApagados || [];
+  // As que só têm o resumo pedem-se sempre, mesmo que este telemóvel já as tenha visto.
+  const incompletas = new Set(doKart(E.sessoes).filter(soResumo).map((s) => s.ficheiro));
+  const vistas = tratadas().filter((id) => !incompletas.has(id));
   let fim = null, erro = "";
   try {
-    fim = await nativo.pedir("descarregar", { minVoltas: MIN_VOLTAS, saltar: [...new Set([...feitas, ...apagadas, ...tratadas()])] }, "fim", (m) => {
+    fim = await nativo.pedir("descarregar", { minVoltas: MIN_VOLTAS, saltar: [...new Set([...feitas, ...apagadas, ...vistas])] }, "fim", (m) => {
       txt.textContent = m.texto;
       barra.style.width = m.total ? `${(100 * m.feito) / m.total}%` : "0";
     });
@@ -1183,7 +1191,11 @@ async function descarregarRegistador() {
   }
   // Mesmo que a ligação tenha caído a meio, o que já veio segue para a conta.
   const novas = await enviarGuardados();
-  if (erro) { if (novas) txt.textContent = `${/[.!?…]$/.test(erro) ? erro : erro + "."} ${novas.novas.length ? `Guardei na conta ${novas.novas.length === 1 ? "a sessão que já tinha vindo" : `as ${novas.novas.length} sessões que já tinham vindo`}.` : "Não chegou nenhuma sessão nova completa."} Volta a descarregar para trazer o resto.`; return; }
+  if (erro) {
+    const n = novas?.novas.filter((s) => s.temDados).length; // as que só trazem o resumo ainda não contam
+    if (novas) txt.textContent = `${/[.!?…]$/.test(erro) ? erro : erro + "."} ${n ? `Guardei na conta ${n === 1 ? "a sessão que já tinha vindo" : `as ${n} sessões que já tinham vindo`}.` : "Não chegou nenhuma sessão nova completa."} Volta a descarregar para trazer o resto.`;
+    return;
+  }
   if (novas) resumoDescarga(novas);
 }
 
@@ -1269,7 +1281,7 @@ async function importar(ficheiros, input) {
       const tel = r.telemetria?.[s.id];
       if (ant && (ant.temDados || !s.temDados) && (ant.latPista != null || s.latPista == null) && ((ant.telemVer || 0) >= TELEM_VER || !r.lidas.has(s.id))) continue;
       const extra = {};
-      if (!ant) novas.push({ ...s, ficheiro: s.id });
+      if (!ant || (soResumo(ant) && r.lidas.has(s.id))) novas.push({ ...s, ficheiro: s.id });
       if (r.lidas.has(s.id)) extra.telemVer = TELEM_VER; // mesmo sem voltas ou GPS: já se leu tudo o que o ficheiro tem
       if (tel) {
         const { resumo, ...doc } = tel;
