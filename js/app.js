@@ -88,13 +88,23 @@ async function retomarEnvio() {
 
 /** Na app Android, avisa quando há um APK mais recente do que o instalado. "Agora não" cala só essa versão. */
 async function avisarVersao() {
-  if (!nativo.disponivel()) return;
+  if (!nativo.disponivel()) return sugerirApp();
   const v = await ultimaVersao(), el = $("#avisoApp");
   if (!v || v.numero <= versaoInstalada() || Number(guardado("versaoIgnorada", 0)) >= v.numero) { el.hidden = true; return; }
   el.innerHTML = `<div><strong>Há uma versão nova da app</strong><div class="muted">${v.notas ? esc(v.notas) : `Versão ${esc(v.nome)}.`} Instala por cima da atual: não perdes nada.</div></div>
     <div class="row"><button class="ghost" id="versaoDepois">Agora não</button><a class="btn primary" href="${APK}">Descarregar</a></div>`;
   el.hidden = false;
   $("#versaoDepois").onclick = () => { guardar("versaoIgnorada", v.numero); el.hidden = true; };
+}
+
+/** No browser de um Android, sugere a app APK. "Agora não" cala de vez; continua em Conta. */
+function sugerirApp() {
+  const el = $("#avisoApp");
+  if (!/Android/i.test(navigator.userAgent) || guardado("appSugerida", "0") === "1") return;
+  el.innerHTML = `<div><strong>Usa a app Android</strong><div class="muted">Descarrega as sessões diretamente do registador, por WiFi, para esta mesma conta. Se já a tens instalada, abre-a no telemóvel.</div></div>
+    <div class="row"><button class="ghost" id="appDepois">Agora não</button><a class="btn primary" href="app.html">Instalar a app</a></div>`;
+  el.hidden = false;
+  $("#appDepois").onclick = () => { guardar("appSugerida", "1"); el.hidden = true; };
 }
 
 function ligarLogin() {

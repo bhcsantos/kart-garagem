@@ -7,6 +7,13 @@
 <meta name="description" content="Tempos por volta, contadores do motor, manutenção e custos do teu kart.">
 <meta name="theme-color" content="#17398a">
 <link rel="manifest" href="manifest.webmanifest">
+<script>
+// No Android a app é o APK (só ela fala com o registador): sem manifesto, o Chrome não propõe instalar um atalho do site.
+if (/Android/i.test(navigator.userAgent)) {
+  document.querySelector('link[rel="manifest"]').remove();
+  addEventListener("beforeinstallprompt", (e) => e.preventDefault());
+}
+</script>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" crossorigin href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap">
