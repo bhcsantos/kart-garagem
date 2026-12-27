@@ -126,13 +126,13 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         thread(name = "descarga") {
             var erro: Exception? = null
-            var n = 0
+            var n: Resultado? = null
             try { n = d.correr(saltar) { txt, feito, total -> r.enviar("estado", "texto" to txt, "feito" to feito, "total" to total) } }
             catch (e: Exception) { erro = e }
             runOnUiThread {
                 descarga = null
                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                if (erro != null) r.erro(erro) else r.enviar("fim", "sessoes" to n, "ficheiros" to JSONArray(guardados()))
+                if (erro != null) r.erro(erro) else r.enviar("fim", "sessoes" to n!!.sessoes, "noAparelho" to n!!.noAparelho, "serie" to n!!.serie, "ficheiros" to JSONArray(guardados()))
             }
         }
     }

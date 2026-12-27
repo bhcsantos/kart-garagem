@@ -275,7 +275,11 @@ vistas.painel = (el) => {
   const custos = resumoCustos(doKart(E.manutencoes), E.despesas.filter((d) => !d.kartId || d.kartId === kartId), sessoes);
   const melhores = {};
   for (const s of sessoes) if (s.melhorMs > 30000 && (!melhores[s.pista] || s.melhorMs < melhores[s.pista].melhorMs)) melhores[s.pista] = s;
+  const reg = E.karts.find((k) => k.id === kartId)?.registador;
   el.innerHTML = `
+  ${nativo.disponivel() || reg ? `<div class="card reg"><div><h3>Registador</h3>
+      <div class="muted">${reg ? `Última descarga ${new Date(reg.em + "Z").toLocaleString("pt-PT", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}${reg.serie ? ` · n.º ${esc(reg.serie)}` : ""}` : "Ainda não descarregaste por WiFi."}</div></div>
+      ${nativo.disponivel() ? '<button class="primary" id="descarregarReg">Descarregar</button>' : ""}</div>` : ""}
   <div class="grid kpis">
     <div class="card kpi"><h3>Motor (total)</h3><div class="v">${sys ? hm(sys.segundos) : "—"}</div>
       <div class="s">${sys ? km(sys.metros) + " km · lido " + dPT(sys.em) : "sem leitura: importa ou insere à mão"}</div></div>
@@ -299,6 +303,7 @@ vistas.painel = (el) => {
     </table></div>
   </div>
   <div class="card"><h3>Últimas sessões</h3>${tabelaSessoes(sessoes.slice(0, 8))}</div>`;
+  if ($("#descarregarReg")) $("#descarregarReg").onclick = dialogoRegistador;
   el.querySelectorAll("[data-feito]").forEach((b) => (b.onclick = () => dialogoFeito(tarefas.find((t) => t.id === b.dataset.feito))));
   el.querySelectorAll("[data-sid]").forEach((r) => (r.onclick = () => { sessaoSel = r.dataset.sid; mostrar("sessoes"); }));
   ligarDias(el);
@@ -1128,17 +1133,54 @@ async function descarregarRegistador() {
   // Não volta a descarregar o que a conta já tem completo, o que foi apagado aqui, nem o que já foi visto.
   const feitas = doKart(E.sessoes).filter((s) => s.temDados && (s.telemVer || 0) >= TELEM_VER).map((s) => s.ficheiro || s.id.slice(kartId.length + 1));
   const apagadas = E.karts.find((k) => k.id === kartId)?.ficheirosApagados || [];
+  let fim = null, erro = "";
   try {
-    await nativo.pedir("descarregar", { saltar: [...new Set([...feitas, ...apagadas, ...tratadas()])] }, "fim", (m) => {
+    fim = await nativo.pedir("descarregar", { saltar: [...new Set([...feitas, ...apagadas, ...tratadas()])] }, "fim", (m) => {
       txt.textContent = m.texto;
       barra.style.width = m.total ? `${(100 * m.feito) / m.total}%` : "0";
     });
   } catch (e) {
-    txt.textContent = e.message;
+    erro = e.message;
+    txt.textContent = erro;
     setTimeout(() => { if (!aDescarregar) painel.hidden = true; }, 10000);
-    return;
   } finally { parar.hidden = true; aDescarregar = false; }
-  await enviarGuardados();
+  if (fim) {
+    const serie = fim.serie ? String(fim.serie) : null;
+    const outro = serie && E.karts.find((k) => k.id !== kartId && k.registador?.serie === serie);
+    const meu = E.karts.find((k) => k.id === kartId);
+    // Cada registador fica ligado ao kart onde se descarregou: evita misturar sessões de karts diferentes.
+    if (outro && confirm(`Este registador (n.º ${serie}) costuma estar no kart "${outro.nome}".\n\nOK: guardar em "${outro.nome}"\nCancelar: guardar em "${meu.nome}"`)) {
+      kartId = outro.id; guardar("kart", kartId); guardar("nativoKart", kartId); desenhar();
+    }
+    guardar("nativoInfo", JSON.stringify({ kartId, serie, noAparelho: fim.noAparelho, em: agora() }));
+  }
+  // Mesmo que a ligação tenha caído a meio, o que já veio segue para a conta.
+  const novas = await enviarGuardados();
+  if (erro) { if (novas) txt.textContent = `${erro} Guardei na conta o que já tinha vindo; volta a descarregar para trazer o resto.`; return; }
+  if (novas) resumoDescarga(novas);
+}
+
+/** O que há de novo depois de descarregar: sessões, recordes e manutenção. */
+function resumoDescarga({ novas, antes }) {
+  const dlg = $("#dlg"), f = $("#dlgForm");
+  if (dlg.open) return;
+  const alertas = tarefasComEstado(E.tarefas, E.contadores, kartId).filter((t) => t.estado !== "ok");
+  // A versão já na conta tem o nome da pista resolvido.
+  const linhas = novas.map((s) => { const c = E.sessoes.find((x) => x.id === `${kartId}_${s.ficheiro}`); return c ? { ...s, pista: c.pista } : s; }).sort((a, b) => `${b.data} ${b.hora}`.localeCompare(`${a.data} ${a.hora}`));
+  const recorde = (s) => {
+    const outros = [...antes, ...linhas].filter((x) => x.pista === s.pista && x.ficheiro !== s.ficheiro && x.melhorMs > 30000).map((x) => x.melhorMs).sort((a, b) => a - b);
+    const med = outros[Math.floor(outros.length / 2)]; // voltas cortadas (muito abaixo do normal) não contam
+    return outros.length > 0 && s.melhorMs > med * 0.8 && outros.every((x) => x < med * 0.8 || s.melhorMs < x);
+  };
+  f.innerHTML = `<h2>${linhas.length ? `${linhas.length} ${linhas.length === 1 ? "sessão nova" : "sessões novas"}` : "Tudo em dia"}</h2>
+    ${linhas.length ? `<table>${linhas.slice(0, 10).map((s) => `<tr class="click" data-nova="${esc(`${kartId}_${s.ficheiro}`)}"><td>${dPT(s.data)} ${esc((s.hora || "").slice(0, 5))}<br><span class="muted">${esc(s.pista || "—")} · ${s.nVoltas} voltas</span></td>
+      <td class="n"><strong class="${recorde(s) ? "best" : ""}">${tVolta(s.melhorMs)}</strong>${recorde(s) ? '<br><span class="muted">recorde na pista</span>' : ""}</td></tr>`).join("")}</table>
+      ${linhas.length > 10 ? `<p class="muted">E mais ${linhas.length - 10}.</p>` : ""}` : "<p>O registador não tem sessões que ainda não estejam na tua conta.</p>"}
+    ${alertas.length ? `<div class="alert ${alertas.some((t) => t.estado === "vencida") ? "vencida" : alertas[0].estado}"><div class="txt"><strong>Manutenção</strong><br><span class="muted">${alertas.slice(0, 3).map((t) => `${esc(t.nome)}: ${faltaTxt(t.falta)}`).join("<br>")}${alertas.length > 3 ? `<br>e mais ${alertas.length - 3}` : ""}</span></div></div>` : ""}
+    <div class="actions">${alertas.length ? '<button value="manut" class="ghost">Ver manutenção</button>' : ""}<button value="cancel" class="primary">Fechar</button></div>`;
+  f.onsubmit = (ev) => { if (ev.submitter?.value === "manut") mostrar("manutencao"); };
+  f.querySelectorAll("[data-nova]").forEach((r) => (r.onclick = () => { dlg.close(); sessaoSel = r.dataset.nova; mostrar("sessoes"); }));
+  dlg.showModal();
 }
 
 /** Importa para a conta o que está guardado no telemóvel. Só apaga a cópia do telemóvel depois de gravado. */
@@ -1158,15 +1200,25 @@ async function enviarGuardados() {
     if (kartId !== destino) { kartId = destino; guardar("kart", kartId); desenhar(); }
     const lidos = [];
     for (const [i, n] of nomes.entries()) { txt.textContent = `A preparar ${i + 1}/${nomes.length}…`; lidos.push(await nativo.lerFicheiro(n)); }
-    if (!(await importar(lidos))) return;
+    const antes = E.sessoes.filter((s) => s.kartId === destino);
+    const novas = await importar(lidos);
+    if (!novas) return;
+    let info = null;
+    try { info = JSON.parse(guardado("nativoInfo", "null")); } catch {}
+    if (info?.kartId === destino) {
+      await db.gravar("karts", destino, { registador: { serie: info.serie, noAparelho: info.noAparelho, em: info.em } });
+      guardar("nativoInfo", "null");
+    }
     const ids = nomes.map((n) => n.match(/^(a_\d+)\.(xrz|hrz)$/i)?.[1]).filter(Boolean);
     guardar(chaveTratadas(), JSON.stringify([...new Set([...tratadas(), ...ids])]));
     nativo.enviar("limpar", { nomes });
+    return { novas, antes };
   } finally { aDescarregar = false; }
 }
 
 async function importar(ficheiros, input) {
-  let correuBem = false;
+  let correuBem = null; // no fim, a lista das sessões que não existiam
+  const novas = [];
   if (input) input.value = "";
   ficheiros = ficheiros.filter((f) => /\.(xrz|hrz|xri|csv)$|_odo_\.bin$/i.test(f.name));
   if (!ficheiros.length) return alert("Não encontrei ficheiros do registador (.xrz, .hrz, .xri, summary1.csv, _odo_.bin).");
@@ -1190,6 +1242,7 @@ async function importar(ficheiros, input) {
       const tel = r.telemetria?.[s.id];
       if (ant && (ant.temDados || !s.temDados) && (ant.latPista != null || s.latPista == null) && ((ant.telemVer || 0) >= TELEM_VER || !tel)) continue;
       const extra = {};
+      if (!ant) novas.push({ ...s, ficheiro: s.id });
       if (tel) {
         const { resumo, ...doc } = tel;
         telem.push([id, doc]);
@@ -1211,7 +1264,7 @@ async function importar(ficheiros, input) {
     const nCont = r.contadores ? await gravarLeituras(r.contadores, "registador") : 0;
     txt.textContent = `Feito: ${nNovas} sessões novas ou atualizadas, ${nCont} leituras de contadores novas`
       + (curtas.length ? `, ${curtas.length} sessões curtas removidas.` : ".");
-    correuBem = true;
+    correuBem = novas;
   } catch (e) {
     console.error(e);
     txt.textContent = "Erro ao importar: " + e.message;

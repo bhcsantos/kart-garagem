@@ -32,6 +32,10 @@ class Registador(
     @Volatile private var tcp: Socket? = null
     private lateinit var entrada: InputStream
 
+    /** Número de série, tirado da resposta ao "aim-ka" (null enquanto o aparelho não responder). */
+    @Volatile var serie: Long? = null
+        private set
+
     fun ligar(tentativas: Int = 5) {
         thread(isDaemon = true, name = "aim-ka") { manterAcordado() }
         var ultimo: Exception? = null
@@ -72,7 +76,9 @@ class Registador(
                 while (!fechado) {
                     try {
                         u.send(DatagramPacket(ola, ola.size, endereco, portaUdp))
-                        u.receive(DatagramPacket(buf, buf.size))
+                        val r = DatagramPacket(buf, buf.size)
+                        u.receive(r)
+                        if (r.address == endereco) lerSerie(buf.copyOf(r.length))?.let { serie = it }
                     } catch (_: IOException) {}
                     Thread.sleep(400)
                 }
@@ -201,6 +207,8 @@ class Registador(
         private fun le(n: Int) = ByteBuffer.allocate(n).order(ByteOrder.LITTLE_ENDIAN)
         private fun le(b: ByteArray) = ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN)
         private val SEGURO = Regex("^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$")
+        fun lerSerie(b: ByteArray): Long? =
+            if (b.size >= 100 && String(b, 84, 3, Charsets.ISO_8859_1) == "idn") le(b).getInt(96).toLong() and 0xFFFFFFFFL else null
         fun nomeSeguro(n: String) = SEGURO.matches(n) && ".." !in n
         private val SESSAO = Regex("^(a_\\d+)\\.(xrz|hrz|xri)$", RegexOption.IGNORE_CASE)
         fun idSessao(n: String) = SESSAO.find(n)?.groupValues?.get(1)?.lowercase()

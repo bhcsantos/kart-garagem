@@ -5,15 +5,11 @@
 - [x] GitHub Pages ativo (https://bhcsantos.github.io/kart-garagem/) e domínio autorizado no Firebase Authentication.
 - [x] Importar as 70 sessões já descarregadas.
 
-## App Android (Capacitor)
-- [ ] Instalar Android Studio (SDK + JDK) e criar o projeto Capacitor a partir desta pasta.
-- [ ] Módulo nativo (Kotlin) para o registador por WiFi, só leitura:
-  - ligar à rede do registador com `WifiNetworkSpecifier` e prender os sockets a essa rede (não tem internet);
-  - UDP `aim-ka` para a porta 36002 a cada 0,5 s (keepalive);
-  - TCP 2000: hello `STCP`, pedidos `STNC` só de LIST_DIR (5,4) e READ_FILE (2,4) — nunca comandos que escrevam ou apaguem;
-  - listar `1:/mem`, descarregar sessões novas e `0:/_odo_.bin`, passar os bytes ao `js/xrk.js`.
-- [ ] Botão "Descarregar do registador" só visível na app Android.
-- [ ] Teste fechado na Google Play (12 testadores, 14 dias) antes de publicar.
+## App Android (Kotlin, pasta `android/`)
+- [x] Módulo só de leitura para o registador por WiFi, com testes contra um registador simulado.
+- [x] Descarregar, enviar para a conta, resumo no fim e retoma de descargas interrompidas.
+- [ ] Testar num telemóvel real: login Google e descarga do MyChron.
+- [ ] Decidir como distribuir o APK (página de versões do GitHub ou Google Play; a Play pede teste fechado).
 
 ## Funcionalidades
 - [ ] Partilha com família/equipa (modelo Master/membros com convites, como nos postos).

@@ -24,7 +24,9 @@ private class Falso(val ficheiros: Map<String, ByteArray>, val estragar: Boolean
     val comandos = CopyOnWriteArrayList<Pair<Int, Int>>()
 
     init {
-        thread(isDaemon = true) { try { while (true) { udp.receive(DatagramPacket(ByteArray(64), 64)); pings.incrementAndGet() } } catch (_: Exception) {} }
+        thread(isDaemon = true) { try { while (true) { val p = DatagramPacket(ByteArray(64), 64); udp.receive(p); pings.incrementAndGet()
+            val r = ByteBuffer.allocate(236).order(ByteOrder.LITTLE_ENDIAN); r.position(84); r.put("idn".toByteArray()); r.putInt(96, -2) // série > 2^31
+            udp.send(DatagramPacket(r.array(), 236, p.socketAddress)) } } catch (_: Exception) {} }
         thread(isDaemon = true) { try { while (true) srv.accept().let { s -> thread(isDaemon = true) { try { atender(s) } catch (_: Exception) {} } } } catch (_: Exception) {} }
     }
     override fun close() { srv.close(); udp.close() }
@@ -82,6 +84,7 @@ class RegistadorTest {
             assertEquals(300_123, ult)
             assertEquals("ola", String(r.ler("1:/mem/a_1.xri")))
             Thread.sleep(900)
+            assertEquals(4294967294L, r.serie)
         }
         assertTrue("mantém o aparelho acordado", f.pings.get() >= 2)
         assertTrue("só lê: ${f.comandos}", f.comandos.all { it == (5 to 4) || it == (2 to 4) })

@@ -5,8 +5,9 @@ Multi-utilizador: cada piloto entra com a sua conta e guarda o histórico dos se
 
 - **Web (PC e telemóvel):** HTML/JS sem passo de compilação, publicado no GitHub Pages; instalável como PWA.
 - **Dados:** Firebase Authentication + Cloud Firestore (com cache offline).
-- **Android (em preparação):** a mesma app embrulhada com Capacitor, com um módulo nativo para descarregar os
-  ficheiros do registador de dados por WiFi logo à saída da pista. Ver [PENDENTES.md](PENDENTES.md).
+- **Android (`android/`):** app nativa pequena em Kotlin que abre o site e lhe dá uma ponte (`js/nativo.js`) para descarregar
+  do registador por WiFi (só leitura) e entrar com a conta Google. Compila no GitHub Actions (`android.yml`);
+  `android-ecra.yml` abre-a num emulador.
 
 ## Estrutura
 

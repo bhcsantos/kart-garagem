@@ -16,6 +16,8 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 
+class Resultado(val sessoes: Int, val noAparelho: Int, val serie: Long?)
+
 /** Liga ao WiFi do registador, copia o que falta para o telemóvel e larga a rede. */
 class Descarga(private val ctx: Context, private val pasta: File) : Closeable {
     private val cm = ctx.getSystemService(ConnectivityManager::class.java)
@@ -23,7 +25,7 @@ class Descarga(private val ctx: Context, private val pasta: File) : Closeable {
     @Volatile private var reg: Registador? = null
     @Volatile private var cancelado = false
 
-    fun correr(saltar: Set<String>, estado: (String, Long, Long) -> Unit): Int {
+    fun correr(saltar: Set<String>, estado: (String, Long, Long) -> Unit): Resultado {
         try {
             estado("À procura do WiFi do registador…", 0, 0)
             val rede = pedirRede()
@@ -41,7 +43,8 @@ class Descarga(private val ctx: Context, private val pasta: File) : Closeable {
             r.listar("0:/").firstOrNull { it.nome.equals("_odo_.bin", true) && it.tamanho in 1..300_000 }
                 ?.let { guardar("_odo_.bin", r.ler("0:/" + it.nome)) }
             estado("A ver que sessões há…", 0, 0)
-            val quero = r.listar("1:/mem").filter { e ->
+            val lista = r.listar("1:/mem")
+            val quero = lista.filter { e ->
                 val id = Registador.idSessao(e.nome)
                 Registador.nomeSeguro(e.nome) && e.tamanho > 0 && when {
                     e.nome.equals("summary1.csv", true) -> true
@@ -61,7 +64,8 @@ class Descarga(private val ctx: Context, private val pasta: File) : Closeable {
                 guardar(e.nome, dados)
                 feito += e.tamanho
             }
-            return quero.mapNotNull { Registador.idSessao(it.nome) }.distinct().size
+            fun contar(l: List<Registador.Entrada>) = l.mapNotNull { Registador.idSessao(it.nome) }.distinct().size
+            return Resultado(contar(quero), contar(lista), r.serie)
         } catch (e: IOException) {
             throw if (cancelado) IOException("Cancelado. O que já foi descarregado ficou guardado no telemóvel.") else e
         } finally {
