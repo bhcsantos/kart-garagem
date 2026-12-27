@@ -2,8 +2,8 @@
 // sem a pessoa a partilhar.
 
 const L = 1080, M = 72; // largura, margem
-const COR = { tinta: "#e8ebef", suave: "#98a2ad", linha: "#2a323c", destaque: "#22a3c4", ok: "#4ade80", aviso: "#fbbf24", painel: "rgba(255,255,255,.055)" };
-const FONTE = '"Segoe UI", system-ui, -apple-system, Roboto, sans-serif';
+const COR = { tinta: "#e7edf5", suave: "#9aa8b9", linha: "#2a3647", destaque: "#7fa8ec", ok: "#5cc98a", aviso: "#fbbf24", painel: "rgba(255,255,255,.055)" };
+const FONTE = 'Barlow, "Segoe UI", system-ui, -apple-system, Roboto, sans-serif';
 
 /**
  * d: { titulo, sub, rotulo, tempo, melhor, extra, quadros: [[nome, valor, unidade]], tracado: [{x, y, vel}],
@@ -14,7 +14,8 @@ export function desenharImagem(d) {
   const A = d.historia ? 1920 : 1350, desce = d.historia ? 175 : 0, mais = d.historia ? 90 : 0;
   const cv = Object.assign(document.createElement("canvas"), { width: L, height: A });
   const c = cv.getContext("2d");
-  const letra = (px, peso = 400) => (c.font = `${peso} ${px}px ${FONTE}`);
+  // números e títulos grandes na letra condensada, como no site
+  const letra = (px, peso = 400) => (c.font = `${Math.min(peso, 700)} ${px}px ${px >= 40 && peso >= 700 ? '"Barlow Condensed", ' : ""}${FONTE}`);
   /** Escreve sem passar da largura dada: encolhe a letra até caber. */
   const texto = (t, x, y, px, { peso = 400, cor = COR.tinta, lado = "left", max = L - 2 * M } = {}) => {
     let p = px;
@@ -26,17 +27,17 @@ export function desenharImagem(d) {
 
   // Fundo, com uma mancha de cor atrás do traçado
   const g = c.createLinearGradient(0, 0, L, A);
-  g.addColorStop(0, "#0d1014"); g.addColorStop(1, "#11222b");
+  g.addColorStop(0, "#0f1520"); g.addColorStop(1, "#17294d");
   c.fillStyle = g; c.fillRect(0, 0, L, A);
   const br = c.createRadialGradient(760, 700 + desce, 40, 760, 700 + desce, 560);
-  br.addColorStop(0, "rgba(34,163,196,.20)"); br.addColorStop(1, "rgba(34,163,196,0)");
+  br.addColorStop(0, "rgba(74,128,226,.20)"); br.addColorStop(1, "rgba(74,128,226,0)");
   c.fillStyle = br; c.fillRect(0, 0, L, A);
   xadrez(c, 0, 0, L, 24);
   if (d.historia) xadrez(c, 0, A - 24, L, 24);
   c.translate(0, desce);
 
   // Cabeçalho
-  texto(d.titulo, M, 142, 72, { peso: 800, max: d.meteo ? 640 : L - 2 * M });
+  texto(d.titulo, M, 142, 84, { peso: 800, max: d.meteo ? 640 : L - 2 * M });
   texto(d.sub, M, 194, 32, { cor: COR.suave, max: d.meteo ? 640 : L - 2 * M });
   if (d.meteo) {
     texto(`${d.meteo.icone} ${d.meteo.temp}`, L - M, 136, 50, { peso: 600, lado: "right", max: 280 });
@@ -45,7 +46,7 @@ export function desenharImagem(d) {
 
   // Tempo em grande
   texto(d.rotulo.toUpperCase(), M, 292, 30, { peso: 700, cor: d.melhor ? COR.ok : COR.destaque });
-  texto(d.tempo, M - 6, 452, 176, { peso: 800, cor: d.melhor ? COR.ok : COR.tinta });
+  texto(d.tempo, M - 4, 452, 196, { peso: 800, cor: d.melhor ? COR.ok : COR.tinta });
   if (d.extra) texto(d.extra, M, 504, 32, { cor: COR.suave });
 
   // Quadros à esquerda e traçado à direita; sem telemetria, os quadros ocupam a largura toda
@@ -57,7 +58,7 @@ export function desenharImagem(d) {
     caixa(x, y, qw, qh, 18, COR.painel);
     const base = y + qh / 2;
     texto(nome.toUpperCase(), x + 22, base - 12, 20, { peso: 600, cor: COR.suave, max: qw - 44 });
-    const w = texto(valor, x + 22, base + 32, 42, { peso: 700, max: qw - 110 });
+    const w = texto(valor, x + 22, base + 34, 48, { peso: 700, max: qw - 110 });
     if (un) texto(un, x + 32 + w, base + 32, 24, { cor: COR.suave, max: 90 });
   });
   if (comMapa) mapa(c, d.tracado, M + qw + 50, topo + 10, L - 2 * M - qw - 60, alto - 70, texto);
@@ -107,7 +108,7 @@ function mapa(c, P, x, y, w, h, texto) {
 function areaELinha(c, pts, base, topo) {
   const traco = () => { c.beginPath(); pts.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); };
   const g = c.createLinearGradient(0, topo, 0, base);
-  g.addColorStop(0, "rgba(34,163,196,.38)"); g.addColorStop(1, "rgba(34,163,196,0)");
+  g.addColorStop(0, "rgba(74,128,226,.38)"); g.addColorStop(1, "rgba(74,128,226,0)");
   traco(); c.lineTo(pts[pts.length - 1][0], base); c.lineTo(pts[0][0], base); c.closePath(); c.fillStyle = g; c.fill();
   traco(); c.strokeStyle = COR.destaque; c.lineWidth = 5; c.lineJoin = c.lineCap = "round"; c.stroke();
 }
@@ -131,7 +132,7 @@ function grafVoltas(c, { voltas, melhorN }, G, texto, tVolta) {
   voltas.forEach((v, i) => {
     const m = v.n === melhorN;
     c.beginPath(); c.arc(x(i), y(v.ms), m ? 13 : 8, 0, 7);
-    c.fillStyle = m ? COR.ok : v.ms > hi ? COR.aviso : "#11202a"; c.fill();
+    c.fillStyle = m ? COR.ok : v.ms > hi ? COR.aviso : "#14213a"; c.fill();
     c.strokeStyle = m ? COR.ok : v.ms > hi ? COR.aviso : COR.destaque; c.lineWidth = 4; c.stroke();
     if (m) texto(tVolta(v.ms), Math.min(Math.max(x(i), G.x + 60), G.x + G.w - 60), y(v.ms) - 24, 28, { peso: 700, cor: COR.ok, lado: "center" });
     if (i % salto === 0) texto(String(v.n), x(i), G.y + G.h + 28, 22, { cor: COR.suave, lado: "center" });

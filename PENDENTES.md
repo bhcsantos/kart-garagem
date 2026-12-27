@@ -2,7 +2,7 @@
 
 ## Próximo
 - [x] Criar o projeto Firebase `kart-garagem` (Firestore em eur3), preencher `js/config.js`, ativar login Google e email, publicar `firestore.rules`.
-- [x] GitHub Pages ativo (https://bhcsantos.github.io/kart-garagem/) e domínio autorizado no Firebase Authentication.
+- [x] GitHub Pages ativo em https://kart.enchemais.pt/ (CNAME na Cloudflare; o endereço antigo do github.io redireciona) e domínio autorizado no Firebase Authentication.
 - [x] Importar as 70 sessões já descarregadas.
 
 ## App Android (Kotlin, pasta `android/`)

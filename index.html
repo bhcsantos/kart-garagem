@@ -5,17 +5,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kart Garage</title>
 <meta name="description" content="Tempos por volta, contadores do motor, manutenção e custos do teu kart.">
-<meta name="theme-color" content="#0e7490">
+<meta name="theme-color" content="#17398a">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" crossorigin href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
 <section id="login" class="login" hidden>
   <div class="card login-card">
-    <div class="brand"><span class="flag"></span> Kart Garage</div>
+    <div class="brand"><span class="flag"></span><span>Kart <span class="marca">Garage</span></span></div>
     <p class="muted">Tempos, contadores do motor, manutenção e custos do teu kart.</p>
-    <button id="entrarGoogle" class="primary wide">Entrar com Google</button>
+    <button id="entrarGoogle" class="primary cta wide">Entrar com Google</button>
     <div class="ou" id="ouSep">ou</div>
     <form id="loginForm">
       <label>Email</label><input name="email" type="email" autocomplete="email" required>

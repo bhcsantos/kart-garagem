@@ -108,7 +108,7 @@ function ligarLogin() {
     return;
   }
   const erro = (e) => { msg.textContent = traduzErro(e); };
-  $("#entrarGoogle").onclick = () => db.entrarGoogle().catch(erro);
+  $("#entrarGoogle").onclick = () => { msg.textContent = ""; db.entrarGoogle().catch(erro); };
   f.onsubmit = (ev) => {
     ev.preventDefault();
     const { email, senha } = Object.fromEntries(new FormData(f));
@@ -127,7 +127,10 @@ function traduzErro(e) {
   if (c.includes("invalid-credential") || c.includes("wrong-password") || c.includes("user-not-found")) return "Email ou palavra-passe errados.";
   if (c.includes("email-already-in-use")) return "Já existe uma conta com este email.";
   if (c.includes("weak-password")) return "A palavra-passe tem de ter pelo menos 6 caracteres.";
-  if (c.includes("popup-closed")) return "";
+  if (c.includes("popup-blocked")) return "O browser bloqueou a janela da Google. Permite janelas (pop-ups) para este site e tenta outra vez.";
+  if (c.includes("popup-closed")) return "A janela da Google fechou-se antes de acabares de entrar. Tenta outra vez.";
+  if (c.includes("cancelled-popup")) return "";
+  if (c.includes("network-request-failed")) return "Sem ligação à Google. Vê a internet, ou se há um bloqueador de anúncios ativo, e tenta outra vez.";
   return e?.message || String(e);
 }
 
@@ -239,7 +242,7 @@ function dialogo(titulo, campos, aoGuardar) {
 function semKart(el) {
   el.innerHTML = `<div class="card empty"><h2>Bem-vindo à Kart Garage</h2>
     <p>Começa por criar o teu kart. Depois importa os ficheiros do registador de dados (sessões e contadores).</p>
-    <button class="primary" id="primeiroKart">Criar kart</button></div>`;
+    <button class="primary cta" id="primeiroKart">Criar kart</button></div>`;
   $("#primeiroKart").onclick = () => dialogoKart();
 }
 
@@ -320,7 +323,7 @@ vistas.painel = (el) => {
   el.innerHTML = `
   ${nativo.disponivel() || reg ? `<div class="card reg"><div><h3>Registador</h3>
       <div class="muted">${reg ? `Última descarga ${new Date(reg.em + "Z").toLocaleString("pt-PT", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })}${reg.serie ? ` · n.º ${esc(reg.serie)}` : ""}` : "Ainda não descarregaste por WiFi."}</div></div>
-      ${nativo.disponivel() ? '<button class="primary" id="descarregarReg">Descarregar</button>' : ""}</div>` : ""}
+      ${nativo.disponivel() ? '<button class="primary cta" id="descarregarReg">Descarregar</button>' : ""}</div>` : ""}
   <div class="grid kpis">
     <div class="card kpi"><h3>Motor (total)</h3><div class="v">${sys ? hm(sys.segundos) : "—"}</div>
       <div class="s">${sys ? km(sys.metros) + " km · lido " + dPT(sys.em) : "sem leitura: importa ou insere à mão"}</div></div>
@@ -470,7 +473,7 @@ function detalhe(s, voltaSel = null) {
   const comVel = voltas.some((v) => v.vmax != null);
   el.innerHTML = `
     <div class="sess-cab">
-      <div class="sess-tit"><h2>${esc(s.pista || "Pista sem nome")}</h2><span class="muted">${diaSemana(s.data)} ${dPT(s.data)} · ${esc(s.hora?.slice(0, 5) || "")}</span>${soResumo(s) ? "" : '<button class="primary btn-partilha" id="partilhar">Partilhar</button>'}</div>
+      <div class="sess-tit"><h2>${esc(s.pista || "Pista sem nome")}</h2><span class="muted">${diaSemana(s.data)} ${dPT(s.data)} · ${esc(s.hora?.slice(0, 5) || "")}</span>${soResumo(s) ? "" : '<button class="primary cta btn-partilha" id="partilhar">Partilhar</button>'}</div>
       <div class="muted sess-sub">${esc(s.piloto || "")}${s.piloto ? " · " : ""}${esc(s.ficheiro || s.id)}</div>
       ${s.pistaAuto ? `<div class="muted sess-sub">O registador gravou ${esc(s.pistaRegistador || "sem pista")}; juntada a ${esc(s.pista)} ${s.pistaAuto === "gps" ? "pela localização" : "por ser a única pista com nome"}.</div>` : ""}
     </div>
@@ -493,7 +496,7 @@ function detalhe(s, voltaSel = null) {
     </tbody></table>
     ${s.cortado ? '<div class="hint" style="margin-top:12px">O registador não chegou a fechar o ficheiro desta sessão: podem faltar as últimas voltas.</div>' : ""}
     ${s.temTelemetria ? '<div id="telem" class="telem"><div class="muted">A carregar a telemetria…</div></div>'
-      : soResumo(s) ? `<div class="row" style="margin-top:12px">${nativo.disponivel() ? '<button class="primary" id="completar">Descarregar do registador</button>' : '<span class="hint">Descarrega outra vez com a app Android, ou importa o ficheiro ' + esc(s.ficheiro || "") + ", para completar.</span>"}</div>`
+      : soResumo(s) ? `<div class="row" style="margin-top:12px">${nativo.disponivel() ? '<button class="primary cta" id="completar">Descarregar do registador</button>' : '<span class="hint">Descarrega outra vez com a app Android, ou importa o ficheiro ' + esc(s.ficheiro || "") + ", para completar.</span>"}</div>`
       : `<div class="hint" style="margin-top:12px">Sem telemetria guardada. Volta a importar o ficheiro ${esc(s.ficheiro || "")}.xrz para a ver aqui.</div>`}`;
   if (s.temTelemetria) mostrarTelemetria(s, voltaSel, melhor);
   if ($("#partilhar")) $("#partilhar").onclick = () => dialogoPartilha(s);
@@ -510,6 +513,8 @@ async function imagemPara(s, n, comNome, historia) {
     const T = await obterTelemetria(s.id).catch(() => null), tv = T?.voltas.find((v) => v.n === num);
     if (tv) P = cortarVolta(T, tv);
   }
+  // A letra tem de estar carregada antes de desenhar; sem rede, segue com a do aparelho.
+  await Promise.race([Promise.all(['700 40px "Barlow Condensed"', '400 20px Barlow', '600 20px Barlow'].map((f) => document.fonts.load(f))).catch(() => {}), new Promise((r) => setTimeout(r, 2500))]);
   const maxDe = (k) => P?.reduce((a, p) => Math.max(a, p[k]), 0);
   const comum = {
     historia, titulo: s.pista || "Kart", tVolta, tracado: P, site: (location.host + location.pathname).replace(/\/([^/]*\.html)?$/, ""),
@@ -542,7 +547,7 @@ function dialogoPartilha(s) {
     ${s.piloto ? `<label class="row pt-nome"><input type="checkbox" id="ptNome" ${guardado("partilhaNome", "0") === "1" ? "checked" : ""}> Mostrar o nome do piloto</label>` : ""}
     <div class="pt-ver"><img id="ptImg" alt="Imagem para partilhar" hidden></div>
     <p class="muted" id="ptMsg" role="status"></p>
-    <div class="actions"><button value="cancel" class="ghost">Fechar</button><button type="button" class="ghost" id="ptGuardar" disabled>Descarregar</button><button type="button" class="primary" id="ptEnviar" disabled>Partilhar</button></div>`;
+    <div class="actions"><button value="cancel" class="ghost">Fechar</button><button type="button" class="ghost" id="ptGuardar" disabled>Descarregar</button><button type="button" class="primary cta" id="ptEnviar" disabled>Partilhar</button></div>`;
   f.onsubmit = null;
   let blob = null, vez = 0, url = null;
   const msg = (t) => { if ($("#ptMsg")) $("#ptMsg").textContent = t; };

@@ -18,7 +18,8 @@ const db = initializeFirestore(app, { localCache: persistentLocalCache({ tabMana
 
 export const COLECOES = ["karts", "sessoes", "contadores", "tarefas", "manutencoes", "despesas"];
 
-// Janela (popup) primeiro; se o browser a bloquear, entra pela página da Google e volta.
+// Entra-se por uma janela (popup). Ir à página da Google e voltar só serve de recurso onde não há janelas: os browsers
+// atuais separam o armazenamento entre sites e, no regresso, o login perde-se sem erro. Janela bloqueada: avisa-se.
 getRedirectResult(auth).catch((e) => console.warn("Entrada por redireção:", e.code));
 // Na app Android a conta escolhe-se no ecrã do Android; é o mesmo utilizador (e os mesmos dados) do site.
 const entrarNativo = async () => {
@@ -26,7 +27,7 @@ const entrarNativo = async () => {
   return signInWithCredential(auth, GoogleAuthProvider.credential(token));
 };
 export const entrarGoogle = () => nativo.disponivel() ? entrarNativo() : signInWithPopup(auth, new GoogleAuthProvider()).catch((e) => {
-  if (e.code === "auth/popup-blocked" || e.code === "auth/operation-not-supported-in-this-environment") {
+  if (e.code === "auth/operation-not-supported-in-this-environment") {
     return signInWithRedirect(auth, new GoogleAuthProvider());
   }
   throw e;
