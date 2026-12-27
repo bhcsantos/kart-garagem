@@ -133,7 +133,8 @@ function ligarLogin() {
     msg.textContent = "O login ainda não está configurado neste site.";
     return;
   }
-  const erro = (e) => { msg.textContent = traduzErro(e); };
+  const dizer = (t, bom) => { msg.textContent = t; msg.classList.toggle("bom", !!bom); };
+  const erro = (e) => dizer(traduzErro(e));
   $("#entrarGoogle").onclick = () => { msg.textContent = ""; db.entrarGoogle().catch(erro); };
   f.onsubmit = (ev) => {
     ev.preventDefault();
@@ -143,8 +144,8 @@ function ligarLogin() {
   };
   $("#recuperar").onclick = () => {
     const email = f.email.value;
-    if (!email) return (msg.textContent = "Escreve o teu email primeiro.");
-    db.recuperar(email).then(() => (msg.textContent = "Se houver uma conta com esse email, vais receber um link para mudar a palavra-passe. Vê também o spam.")).catch(erro);
+    if (!email) return dizer("Escreve o teu email primeiro.");
+    db.recuperar(email).then(() => dizer("Se houver uma conta com esse email, vais receber um link para mudar a palavra-passe. Vê também o spam.", true)).catch(erro);
   };
 }
 

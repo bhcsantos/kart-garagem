@@ -157,7 +157,7 @@ dialog h2 { margin-bottom: 4px; }
 .login-card .brand { font-size: 32px; margin-bottom: 6px; }
 .wide { width: 100%; margin-top: 12px; padding: 11px; }
 .ou { text-align: center; color: var(--muted); margin: 14px 0 0; font-size: 13px; }
-.erro { color: var(--bad); min-height: 1em; }
+.erro { color: var(--bad); min-height: 1em; } .erro.bom { color: var(--ok); }
 
 /* ---------- páginas de texto ---------- */
 .doc { max-width: 780px; margin: 0 auto; padding: 20px; }
