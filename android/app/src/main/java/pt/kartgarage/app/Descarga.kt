@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.net.wifi.WifiManager
 import android.net.wifi.WifiNetworkSpecifier
 import android.os.PatternMatcher
 import java.io.Closeable
@@ -16,6 +17,9 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 
+/** [recusado]: a pessoa fechou a janela de escolha da rede (em vez de o tempo se esgotar). */
+private class SemWifi(texto: String, val recusado: Boolean) : IOException(texto)
+
 class Resultado(val sessoes: Int, val noAparelho: Int, val serie: Long?)
 
 /** Liga ao WiFi do registador, copia o que falta para o telemóvel e larga a rede. */
@@ -25,58 +29,100 @@ class Descarga(private val ctx: Context, private val pasta: File) : Closeable {
     @Volatile private var reg: Registador? = null
     @Volatile private var cancelado = false
 
+    /** Rede em uso; null quando ainda não há ou se perdeu. */
+    @Volatile private var rede: Network? = null
+    @Volatile private var aEspera: CompletableFuture<Network>? = null
+    private val parciais = HashMap<String, Registador.Parcial>()
+    private val pedidas = LinkedHashSet<String>()
+    private var recebidos = 0L
+    private var totalGeral = 0L
+
+    /** Vai tentando até trazer tudo. Para se cancelarem, se não houver WiFi do registador ou se ele deixar mesmo de responder. */
     fun correr(saltar: Set<String>, minVoltas: Int, estado: (String, Long, Long) -> Unit): Resultado {
+        // Sem poupança de energia no WiFi enquanto descarrega: é uma causa comum de pausas na ligação.
+        @Suppress("DEPRECATION")
+        val trinco = try {
+            ctx.getSystemService(WifiManager::class.java).createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "kartgarage").apply { setReferenceCounted(false); acquire() }
+        } catch (_: Exception) { null }
+        var falhas = 0
         try {
-            estado("À procura do WiFi do registador…", 0, 0)
-            // Se o telemóvel já está no WiFi do registador, usa essa ligação: pedir outra ao Android deitava-a abaixo.
-            val r = redesJaLigadas().firstNotNullOfOrNull { rede ->
-                estado("A ligar ao registador…", 0, 0)
-                try { ligarPor(rede, 3) } catch (e: IOException) { if (cancelado) throw e; null }
-            } ?: run {
-                if (cancelado) throw IOException("Cancelado.")
-                val rede = pedirRede()
-                estado("A ligar ao registador…", 0, 0)
-                ligarPor(rede, 5)
+            while (true) {
+                val antes = recebidos
+                try {
+                    return umaVez(saltar, minVoltas, estado)
+                } catch (e: IOException) {
+                    if (cancelado) throw IOException("Cancelado.")
+                    if (e is SemWifi && (e.recusado || totalGeral == 0L)) throw e
+                    falhas = if (recebidos > antes) 1 else falhas + 1
+                    if (falhas >= 8) throw IOException("O registador deixou de responder. Confirma que está ligado e perto do telemóvel.", e)
+                    estado("A ligação parou. A tentar outra vez…", totalGeral - emFalta, totalGeral)
+                    repeat(10) { if (!cancelado) Thread.sleep(200) }
+                } finally { reg?.close() }
             }
-            estado("A ler contadores…", 0, 0)
-            r.listar("0:/").firstOrNull { it.nome.equals("_odo_.bin", true) && it.tamanho in 1..300_000 }
-                ?.let { guardar("_odo_.bin", r.ler("0:/" + it.nome)) }
-            estado("A ver que sessões há…", 0, 0)
-            val lista = r.listar("1:/mem")
-            // O resumo diz quantas voltas tem cada sessão: as saídas curtas, que o site descarta, nem se descarregam.
-            var curtas = emptySet<String>()
-            lista.firstOrNull { it.nome.equals("summary1.csv", true) && it.tamanho > 0 }?.let {
-                val csv = r.ler("1:/mem/" + it.nome)
-                guardar(it.nome, csv)
-                curtas = Registador.curtas(String(csv, Charsets.ISO_8859_1), lista, minVoltas)
-            }
-            val quero = lista.filter { e ->
-                val id = Registador.idSessao(e.nome)
-                Registador.nomeSeguro(e.nome) && e.tamanho > 0 && when {
-                    id == null || id in saltar || id in curtas -> false
-                    else -> File(pasta, e.nome).length() != e.tamanho.toLong()
-                }
-            }.sortedBy { it.nome }
-            val ids = quero.mapNotNull { Registador.idSessao(it.nome) }.distinct()
-            val total = quero.sumOf { it.tamanho.toLong() }
-            var feito = 0L
-            quero.forEach { e ->
-                val txt = "A descarregar sessão ${ids.indexOf(Registador.idSessao(e.nome)) + 1} de ${ids.size}"
-                var ultimo = 0L
-                estado(txt, feito, total)
-                val dados = r.ler("1:/mem/" + e.nome) { n, _ ->
-                    if (n - ultimo > 40_000) { ultimo = n.toLong(); estado(txt, feito + n, total) }
-                }
-                guardar(e.nome, dados)
-                feito += e.tamanho
-            }
-            fun contar(l: List<Registador.Entrada>) = l.mapNotNull { Registador.idSessao(it.nome) }.distinct().size
-            return Resultado(ids.size, contar(lista), r.serie)
-        } catch (e: IOException) {
-            throw if (cancelado) IOException("Cancelado. O que já foi descarregado ficou guardado no telemóvel.") else e
         } finally {
             largar()
+            try { trinco?.release() } catch (_: Exception) {}
         }
+    }
+
+    private var emFalta = 0L
+
+    private fun umaVez(saltar: Set<String>, minVoltas: Int, estado: (String, Long, Long) -> Unit): Resultado {
+        val r = ligar(estado)
+        r.aoReligar = { estado("A ligação parou. A ligar outra vez…", totalGeral - emFalta, totalGeral) }
+        estado("A ler contadores…", totalGeral - emFalta, totalGeral)
+        r.listar("0:/").firstOrNull { it.nome.equals("_odo_.bin", true) && it.tamanho in 1..300_000 }
+            ?.let { guardar("_odo_.bin", r.ler("0:/" + it.nome)) }
+        estado("A ver que sessões há…", totalGeral - emFalta, totalGeral)
+        val lista = r.listar("1:/mem")
+        // O resumo diz quantas voltas tem cada sessão: as saídas curtas, que o site descarta, nem se descarregam.
+        var curtas = emptySet<String>()
+        lista.firstOrNull { it.nome.equals("summary1.csv", true) && it.tamanho > 0 }?.let {
+            val csv = r.ler("1:/mem/" + it.nome)
+            guardar(it.nome, csv)
+            curtas = Registador.curtas(String(csv, Charsets.ISO_8859_1), lista, minVoltas)
+        }
+        // As mais recentes primeiro: se a ligação for fraca, chega antes o que interessa mais.
+        val quero = lista.filter { e ->
+            val id = Registador.idSessao(e.nome)
+            Registador.nomeSeguro(e.nome) && e.tamanho > 0 && when {
+                id == null || id in saltar || id in curtas -> false
+                else -> File(pasta, e.nome).length() != e.tamanho.toLong()
+            }
+        }.sortedWith(compareByDescending<Registador.Entrada> { Registador.idSessao(it.nome) }.thenBy { it.nome })
+        quero.forEach { pedidas += Registador.idSessao(it.nome)!! }
+        emFalta = quero.sumOf { it.tamanho.toLong() }
+        totalGeral = maxOf(totalGeral, emFalta)
+        for (e in quero) {
+            val txt = "A descarregar sessão ${pedidas.indexOf(Registador.idSessao(e.nome)) + 1} de ${pedidas.size}"
+            val parcial = parciais.getOrPut(e.nome) { Registador.Parcial() }
+            var ultimo = parcial.feito.toLong()
+            estado(txt, totalGeral - emFalta + ultimo, totalGeral)
+            val dados = r.ler("1:/mem/" + e.nome, parcial) { n, _ ->
+                recebidos++
+                if (n - ultimo > 40_000) { ultimo = n.toLong(); estado(txt, totalGeral - emFalta + n, totalGeral) }
+            }
+            guardar(e.nome, dados)
+            parciais.remove(e.nome)
+            emFalta -= e.tamanho
+        }
+        return Resultado(pedidas.size, lista.mapNotNull { Registador.idSessao(it.nome) }.distinct().size, r.serie)
+    }
+
+    private fun ligar(estado: (String, Long, Long) -> Unit): Registador {
+        val feito = totalGeral - emFalta
+        estado(if (totalGeral > 0) "A ligar outra vez ao registador…" else "À procura do WiFi do registador…", feito, totalGeral)
+        // Se o telemóvel já está no WiFi do registador, usa essa ligação: pedir outra ao Android deitava-a abaixo.
+        for (n in (listOfNotNull(rede) + redesJaLigadas()).distinct()) {
+            estado("A ligar ao registador…", feito, totalGeral)
+            try { return ligarPor(n, 3) } catch (e: IOException) { if (cancelado) throw e }
+        }
+        if (cancelado) throw IOException("Cancelado.")
+        largar()
+        val n = pedirRede()
+        rede = n
+        estado("A ligar ao registador…", feito, totalGeral)
+        return ligarPor(n, 5)
     }
 
     /** Só estas ligações usam o WiFi do registador; o resto da app continua nos dados móveis. */
@@ -110,10 +156,13 @@ class Descarga(private val ctx: Context, private val pasta: File) : Closeable {
 
     private fun pedirRede(): Network {
         val achada = CompletableFuture<Network>()
+        aEspera = achada
+        if (cancelado) throw IOException("Cancelado.")
+        val inicio = System.nanoTime()
         val cb = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) { achada.complete(network) }
-            override fun onUnavailable() { achada.completeExceptionally(IOException("Não encontrei o WiFi do registador. Liga o aparelho, confirma que o WiFi dele está ativo e tenta outra vez.")) }
-            override fun onLost(network: Network) { reg?.close() }
+            override fun onUnavailable() { achada.completeExceptionally(SemWifi("Não encontrei o WiFi do registador. Liga o aparelho, confirma que o WiFi dele está ativo e tenta outra vez.", System.nanoTime() - inicio < 55_000_000_000L)) }
+            override fun onLost(network: Network) { if (rede == network) { rede = null; reg?.close() } }
         }
         val spec = WifiNetworkSpecifier.Builder().setSsidPattern(PatternMatcher("AiM-MYC", PatternMatcher.PATTERN_PREFIX)).build()
         val req = NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
@@ -125,7 +174,7 @@ class Descarga(private val ctx: Context, private val pasta: File) : Closeable {
         } catch (e: java.util.concurrent.ExecutionException) {
             throw e.cause as? IOException ?: IOException(e.cause)
         } catch (e: TimeoutException) {
-            throw IOException("O WiFi do registador não respondeu a tempo.")
+            throw SemWifi("O WiFi do registador não respondeu a tempo.", false)
         }
     }
 
@@ -133,7 +182,8 @@ class Descarga(private val ctx: Context, private val pasta: File) : Closeable {
         reg?.close()
         pedido?.let { try { cm.unregisterNetworkCallback(it) } catch (_: IllegalArgumentException) {} }
         pedido = null
+        rede = null
     }
 
-    override fun close() { cancelado = true; reg?.close() }
+    override fun close() { cancelado = true; aEspera?.completeExceptionally(IOException("Cancelado.")); reg?.close() }
 }

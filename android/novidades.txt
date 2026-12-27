@@ -1,1 +1,1 @@
-Se já estiveres ligado ao WiFi do registador, a app usa essa ligação em vez de a deitar abaixo.
+Se a ligação ao registador parar, a app volta a tentar sozinha e continua onde ia.

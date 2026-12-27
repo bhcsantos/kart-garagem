@@ -1183,7 +1183,7 @@ async function descarregarRegistador() {
   }
   // Mesmo que a ligação tenha caído a meio, o que já veio segue para a conta.
   const novas = await enviarGuardados();
-  if (erro) { if (novas) txt.textContent = `${erro} Guardei na conta o que já tinha vindo; volta a descarregar para trazer o resto.`; return; }
+  if (erro) { if (novas) txt.textContent = `${/[.!?…]$/.test(erro) ? erro : erro + "."} Guardei na conta o que já tinha vindo; volta a descarregar para trazer o resto.`; return; }
   if (novas) resumoDescarga(novas);
 }
 

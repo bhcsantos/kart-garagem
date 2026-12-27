@@ -23,9 +23,12 @@ class Registador(
     private val abrirUdp: () -> DatagramSocket,
     private val endereco: InetAddress = InetAddress.getByName("10.0.0.1"),
     private val portaUdp: Int = 36002,
+    private val esperaMs: Int = 5000,
 ) : Closeable {
     enum class Pedido(val a: Int, val b: Int) { LER(2, 4), LISTAR(5, 4) }
     class Entrada(val nome: String, val tamanho: Int)
+    /** O que já chegou de um ficheiro: sobrevive a cortes, para continuar em vez de recomeçar. */
+    class Parcial { internal var dados = ByteArray(0); var feito = 0; internal set }
     private class Bloco(val tag: String, val dados: ByteArray)
 
     @Volatile private var fechado = false
@@ -36,8 +39,15 @@ class Registador(
     @Volatile var serie: Long? = null
         private set
 
+    /** Avisa que a ligação parou e que se está a ligar outra vez. */
+    var aoReligar: () -> Unit = {}
+
     fun ligar(tentativas: Int = 5) {
         thread(isDaemon = true, name = "aim-ka") { manterAcordado() }
+        abrir(tentativas)
+    }
+
+    private fun abrir(tentativas: Int) {
         var ultimo: Exception? = null
         for (i in 0 until tentativas) {
             if (fechado) break
@@ -46,7 +56,7 @@ class Registador(
                 val s = abrirTcp()
                 tcp = s
                 s.tcpNoDelay = true
-                s.soTimeout = 5000
+                s.soTimeout = esperaMs
                 entrada = s.getInputStream().buffered(1 shl 16)
                 enviar("STCP", byteArrayOf(0, 0, 0, 0, 6, 8, 0, 0))
                 val r = receber()
@@ -71,7 +81,7 @@ class Registador(
         val ola = "aim-ka".toByteArray()
         try {
             abrirUdp().use { u ->
-                u.soTimeout = 400
+                u.soTimeout = 300
                 val buf = ByteArray(2048)
                 while (!fechado) {
                     try {
@@ -80,7 +90,7 @@ class Registador(
                         u.receive(r)
                         if (r.address == endereco) lerSerie(buf.copyOf(r.length))?.let { serie = it }
                     } catch (_: IOException) {}
-                    Thread.sleep(400)
+                    Thread.sleep(200)
                 }
             }
         } catch (_: Exception) {}
@@ -140,7 +150,7 @@ class Registador(
         throw IOException("sem resposta na posição $pos")
     }
 
-    private fun pedir(cmd: Pedido, caminho: String, progresso: (Int, Int) -> Unit = { _, _ -> }): ByteArray {
+    private fun pedir(cmd: Pedido, caminho: String, parcial: Parcial, progresso: (Int, Int) -> Unit): ByteArray {
         require(caminho.length <= 31 && caminho.all { it.code in 32..126 }) { "caminho inválido" }
         val b = le(64)
         b.putShort(8, cmd.a.toShort()).putShort(10, cmd.b.toShort()).putInt(24, 1)
@@ -168,23 +178,42 @@ class Registador(
                 else -> throw IOException("fase inesperada ${fase.toString(16)}")
             }
         }
-        val out = ByteArray(tamanho)
-        var i = 0
+        if (parcial.dados.size != tamanho) { parcial.dados = ByteArray(tamanho); parcial.feito = 0 }
+        val out = parcial.dados
+        var i = parcial.feito
         while (i < tamanho) {
             val x = puxar(i)
             if (x.isEmpty()) throw IOException("bloco vazio")
             val k = minOf(x.size, tamanho - i)
             x.copyInto(out, i, 0, k)
             i += k
+            parcial.feito = i
             progresso(i, tamanho)
         }
         return out
     }
 
     // ---- as duas únicas operações
-    fun ler(caminho: String, progresso: (Int, Int) -> Unit = { _, _ -> }) = pedir(Pedido.LER, caminho, progresso)
+    fun ler(caminho: String, parcial: Parcial = Parcial(), progresso: (Int, Int) -> Unit = { _, _ -> }) = insistir(Pedido.LER, caminho, parcial, progresso)
 
-    fun listar(pasta: String): List<Entrada> = partir(pedir(Pedido.LISTAR, pasta)).filter { it.tag == "FLE" }.map { f ->
+    /** Se a ligação parar, abre outra e continua onde ia. Só desiste ao fim de 4 falhas seguidas sem chegar nada de novo. */
+    private fun insistir(cmd: Pedido, caminho: String, parcial: Parcial, progresso: (Int, Int) -> Unit = { _, _ -> }): ByteArray {
+        var falhas = 0
+        while (true) {
+            val antes = parcial.feito
+            try {
+                return pedir(cmd, caminho, parcial, progresso)
+            } catch (e: IOException) {
+                falhas = if (parcial.feito > antes) 1 else falhas + 1
+                if (fechado || falhas >= 4) throw e
+                aoReligar()
+                tcp?.fecharSemErro()
+                abrir(4)
+            }
+        }
+    }
+
+    fun listar(pasta: String): List<Entrada> = partir(insistir(Pedido.LISTAR, pasta, Parcial())).filter { it.tag == "FLE" }.map { f ->
         val campos = partir(f.dados).associate { it.tag to String(it.dados, Charsets.ISO_8859_1).trim { c -> c == '\u0000' || c == ' ' } }
         Entrada(campos["N"].orEmpty(), campos["SZ"]?.toIntOrNull() ?: 0)
     }

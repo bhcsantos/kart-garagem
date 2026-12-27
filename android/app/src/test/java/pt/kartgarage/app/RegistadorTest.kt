@@ -17,9 +17,10 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
 /** Registador a fingir, com o mesmo protocolo (blocos de 1 KB, soma de controlo, fases). */
-private class Falso(val ficheiros: Map<String, ByteArray>, val estragar: Boolean = false, val calarUmaVez: Boolean = false) : AutoCloseable {
+private class Falso(val ficheiros: Map<String, ByteArray>, val estragar: Boolean = false, val calarUmaVez: Boolean = false, val cortarDe: Int = 0) : AutoCloseable {
     val srv = ServerSocket(0, 5, InetAddress.getLoopbackAddress())
     val udp = DatagramSocket(0, InetAddress.getLoopbackAddress())
+    val blocos = AtomicInteger()
     val pings = AtomicInteger()
     val comandos = CopyOnWriteArrayList<Pair<Int, Int>>()
 
@@ -64,11 +65,16 @@ private class Falso(val ficheiros: Map<String, ByteArray>, val estragar: Boolean
             else {
                 val pos = d.getInt(0)
                 if (calado && pos > 0) { calado = false; continue }
+                val b = blocos.incrementAndGet()
+                if (cortarDe > 0 && b % cortarDe == 0) { // ora fecha a ligação, ora para a meio de um bloco
+                    if (b / cortarDe % 2 == 0) { s.close(); return }
+                    o.write(bloco("STCP", ByteArray(500)), 0, 100); continue
+                }
                 o.write(bloco("STCP", p.copyOf(4) + dados.copyOfRange(pos, minOf(pos + 1024, dados.size)), estragar))
             }
         }
     }
-    fun cliente() = Registador({ Socket(InetAddress.getLoopbackAddress(), srv.localPort) }, { DatagramSocket() }, InetAddress.getLoopbackAddress(), udp.localPort)
+    fun cliente(esperaMs: Int = 5000) = Registador({ Socket(InetAddress.getLoopbackAddress(), srv.localPort) }, { DatagramSocket() }, InetAddress.getLoopbackAddress(), udp.localPort, esperaMs)
 }
 
 class RegistadorTest {
@@ -88,6 +94,32 @@ class RegistadorTest {
         }
         assertTrue("mantém o aparelho acordado", f.pings.get() >= 2)
         assertTrue("só lê: ${f.comandos}", f.comandos.all { it == (5 to 4) || it == (2 to 4) })
+    }
+
+    @Test fun continuaDepoisDeCortes() = Falso(fich, cortarDe = 70).use { f ->
+        f.cliente(300).use { r ->
+            var religou = 0
+            r.aoReligar = { religou++ }
+            r.ligar()
+            var ult = 0
+            assertArrayEquals(grande, r.ler("1:/mem/a_1.xrz") { n, _ -> assertTrue("nunca recua", n > ult); ult = n })
+            assertTrue("religou $religou", religou >= 4)
+            assertTrue("continua em vez de recomeçar: ${f.blocos.get()}", f.blocos.get() < 310)
+        }
+        assertTrue("só lê: ${f.comandos}", f.comandos.all { it == (5 to 4) || it == (2 to 4) })
+    }
+
+    @Test fun continuaNoutraLigacao() = Falso(fich).use { f ->
+        val p = Registador.Parcial()
+        f.cliente().use { r -> r.ligar(); assertThrows(IOException::class.java) { r.ler("1:/mem/a_1.xrz", p) { n, _ -> if (n > 100_000) r.close() } } }
+        val meio = p.feito
+        assertTrue(meio in 100_001..200_000)
+        f.cliente().use { r ->
+            r.ligar()
+            var primeiro = 0
+            assertArrayEquals(grande, r.ler("1:/mem/a_1.xrz", p) { n, _ -> if (primeiro == 0) primeiro = n })
+            assertTrue(primeiro > meio)
+        }
     }
 
     @Test fun repeteSeOAparelhoNaoResponder() = Falso(fich, calarUmaVez = true).use { f ->
