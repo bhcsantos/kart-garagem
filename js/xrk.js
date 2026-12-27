@@ -4,16 +4,23 @@
 
 const latin1 = new TextDecoder("latin1");
 
-/** Descomprime (zlib) se o ficheiro vier comprimido; senão devolve-o igual. */
+/** Descomprime (zlib) se o ficheiro vier comprimido; senão devolve-o igual. Se o ficheiro estiver
+ *  cortado (o registador desligou-se antes de o fechar), aproveita o que lá está: { buf, cortado }. */
 export async function inflar(u8) {
-  if (u8[0] !== 0x78) return u8;
+  if (u8[0] !== 0x78) return { buf: u8, cortado: false };
+  const partes = [];
+  let n = 0, cortado = false;
+  const leitor = new Blob([u8]).stream().pipeThrough(new DecompressionStream("deflate")).getReader();
   try {
-    const ds = new DecompressionStream("deflate");
-    const buf = await new Response(new Blob([u8]).stream().pipeThrough(ds)).arrayBuffer();
-    return new Uint8Array(buf);
-  } catch {
-    return u8;
+    for (let r; !(r = await leitor.read()).done;) { partes.push(r.value); n += r.value.length; }
+  } catch (e) {
+    if (!n) throw new Error("ficheiro ilegível", { cause: e });
+    cortado = true;
   }
+  const buf = new Uint8Array(n);
+  let i = 0;
+  for (const p of partes) { buf.set(p, i); i += p.length; }
+  return { buf, cortado };
 }
 
 const str0 = (u8) => {
@@ -48,7 +55,7 @@ export function* registos(u8) {
 
 /** Voltas completas (segmento 0) e metadados de uma sessão. */
 export async function lerSessao(u8, comTelemetria = false) {
-  const buf = await inflar(u8);
+  const { buf, cortado } = await inflar(u8);
   const telemetria = comTelemetria ? lerTelemetria(buf) : null;
   const voltas = new Map();
   const meta = {};
@@ -64,7 +71,7 @@ export async function lerSessao(u8, comTelemetria = false) {
     }
   }
   const lista = [...voltas.values()].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  return { voltas: classificar(lista), meta, telemetria };
+  return { voltas: classificar(lista), meta, telemetria, cortado: cortado ? u8.length : 0 };
 }
 
 /** Convenção do registador: 1.ª volta = saída, última = entrada, o resto completas. */
@@ -152,6 +159,7 @@ export async function importarFicheiros(ficheiros, progresso = () => {}) {
   let contadores = null;
   const get = (id) => (porId[id] ||= {});
   let i = 0;
+  const falhadas = new Set(); // ficheiros que não se conseguiram ler: não estragam os outros e voltam a pedir-se
   for (const f of ficheiros) {
     progresso(++i, ficheiros.length, f.name);
     const nome = f.name.split(/[\\/]/).pop();
@@ -161,7 +169,10 @@ export async function importarFicheiros(ficheiros, progresso = () => {}) {
     if (m) {
       const ext = m[2].toLowerCase();
       if (ext === "xri") get(m[1]).xri = lerXri(bytes);
-      else get(m[1]).sessao = await lerSessao(bytes, true);
+      else {
+        try { get(m[1]).sessao = await lerSessao(bytes, true); }
+        catch (e) { console.error(nome, e); falhadas.add(m[1]); }
+      }
     } else if (/summary\d*\.csv$/i.test(nome)) {
       resumo = { ...resumo, ...lerResumoCsv(latin1.decode(bytes)) };
     } else if (/_odo_\.bin$/i.test(nome)) {
@@ -172,7 +183,8 @@ export async function importarFicheiros(ficheiros, progresso = () => {}) {
   const sessoes = [...ids].sort().map((id) => montarSessao(id, { ...porId[id], resumo: resumo[id] }));
   const telemetria = Object.fromEntries(Object.entries(porId).filter(([, v]) => v.sessao?.telemetria).map(([id, v]) => [id, v.sessao.telemetria]));
   const lidas = new Set(Object.keys(porId).filter((id) => porId[id].sessao)); // com o ficheiro de dados lido, não só o resumo
-  return { sessoes, contadores, telemetria, lidas };
+  const cortadas = Object.fromEntries([...lidas].filter((id) => porId[id].sessao.cortado).map((id) => [id, porId[id].sessao.cortado])); // tamanho do ficheiro
+  return { sessoes, contadores, telemetria, lidas, falhadas, cortadas };
 }
 
 /* ------------------------------------------------------------ telemetria */

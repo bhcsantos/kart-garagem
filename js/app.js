@@ -38,7 +38,11 @@ let separador = guardado("tab", "painel");
 let sessaoSel = null;
 
 /** Só chegou o resumo do registador: o ficheiro com as voltas ainda não foi lido. */
-const soResumo = (s) => !s.temDados && !s.telemVer && !(s.voltas || []).length && (s.nVoltas || 0) >= MIN_VOLTAS;
+const soResumo = (s) => !s.temDados && !(s.voltas || []).length && (s.nVoltas || 0) >= MIN_VOLTAS;
+
+/** Falhas de descargas anteriores: pedem-se sempre outra vez. Um ficheiro cortado só fica dado como final quando
+ *  vem duas vezes com o mesmo tamanho (na primeira, o registador podia ainda estar a gravá-lo). */
+const porCompletar = (s) => soResumo(s) || Boolean(s.cortado && !s.cortadoFinal);
 
 /* ---------------------------------------------------------------- arranque */
 // Sem Firebase configurado, ou se o utilizador escolheu "Experimentar sem conta",
@@ -298,7 +302,8 @@ vistas.painel = (el) => {
   const alertas = tarefas.filter((t) => t.estado !== "ok");
   const custos = resumoCustos(doKart(E.manutencoes), E.despesas.filter((d) => !d.kartId || d.kartId === kartId), sessoes);
   const melhores = {};
-  for (const s of sessoes) if (s.melhorMs > 30000 && (!melhores[s.pista] || s.melhorMs < melhores[s.pista].melhorMs)) melhores[s.pista] = s;
+  const med = medianaPorPista(sessoes.filter((s) => s.melhorMs > 30000).map((s) => [s.pista, s.melhorMs]));
+  for (const s of sessoes) if (s.melhorMs > 30000 && s.melhorMs >= med[s.pista] * 0.8 && (!melhores[s.pista] || s.melhorMs < melhores[s.pista].melhorMs)) melhores[s.pista] = s;
   const reg = E.karts.find((k) => k.id === kartId)?.registador;
   el.innerHTML = `
   ${nativo.disponivel() || reg ? `<div class="card reg"><div><h3>Registador</h3>
@@ -427,10 +432,13 @@ vistas.sessoes = (el) => {
 const MAX_RANKING = 100;
 const TELEM_VER = 2; // sobe quando a telemetria guardada ganha canais novos (reimportar acrescenta-os)
 function tabelaVoltas(sessoes, umDia = false) {
-  const voltas = sessoes.flatMap((s) => (s.voltas || [])
+  const todas = sessoes.flatMap((s) => (s.voltas || [])
     .filter((v) => v.tipo === "completa" && v.ms > 30000)
     .map((v) => ({ ...v, s })));
-  if (!voltas.length) return '<div class="empty">Sem voltas cronometradas.</div>';
+  if (!todas.length) return '<div class="empty">Sem voltas cronometradas.</div>';
+  // Voltas cortadas (abaixo de 80 % do normal na pista) não entram na tabela.
+  const med = medianaPorPista(todas.map((v) => [v.s.pista, v.ms]));
+  const voltas = todas.filter((v) => v.ms >= med[v.s.pista] * 0.8);
   voltas.sort((a, b) => a.ms - b.ms);
   const melhor = voltas[0].ms;
   const top = voltas.slice(0, MAX_RANKING);
@@ -471,6 +479,7 @@ function detalhe(s, voltaSel = null) {
       <td class="kind">${v.tipo === "removida" ? "removida" : v.tipo === "saida" ? "entrada" : v.tipo === "entrada" ? "saída" : ""}</td></tr>`).join("")
       || `<tr><td colspan="7" class="muted" style="white-space:normal">${soResumo(s) ? "Só chegou o resumo desta sessão. As voltas continuam no registador." : "Sem voltas registadas (sessão curta ou sem dados)."}</td></tr>`}
     </tbody></table>
+    ${s.cortado ? '<div class="hint" style="margin-top:12px">O registador não chegou a fechar o ficheiro desta sessão: podem faltar as últimas voltas.</div>' : ""}
     ${s.temTelemetria ? '<div id="telem" class="telem"><div class="muted">A carregar a telemetria…</div></div>'
       : soResumo(s) ? `<div class="row" style="margin-top:12px">${nativo.disponivel() ? '<button class="primary" id="completar">Descarregar do registador</button>' : '<span class="hint">Descarrega outra vez com a app Android, ou importa o ficheiro ' + esc(s.ficheiro || "") + ", para completar.</span>"}</div>`
       : `<div class="hint" style="margin-top:12px">Sem telemetria guardada. Volta a importar o ficheiro ${esc(s.ficheiro || "")}.xrz para a ver aqui.</div>`}`;
@@ -995,6 +1004,12 @@ vistas.conta = (el) => {
 };
 
 /* ---------------------------------------------------------------- limpar dados */
+/** Tempo do meio em cada pista, a partir de pares [pista, ms]. */
+function medianaPorPista(pares) {
+  const por = {};
+  for (const [p, ms] of pares) (por[p] ||= []).push(ms);
+  return Object.fromEntries(Object.entries(por).map(([p, l]) => [p, mediana(l)]));
+}
 const mediana = (l) => { const v = [...l].sort((a, b) => a - b); return v.length ? v[Math.floor(v.length / 2)] : null; };
 
 /** Dados que parecem impossíveis face ao normal registado neste kart. */
@@ -1142,9 +1157,10 @@ const chaveTratadas = () => "nativoTratadas_" + kartId; // sessões já vistas n
 const tratadas = () => { try { return JSON.parse(guardado(chaveTratadas(), "[]")); } catch { return []; } };
 
 function dialogoRegistador() {
-  const dlg = $("#dlg"), f = $("#dlgForm"), k = E.karts.find((x) => x.id === kartId);
+  const dlg = $("#dlg"), f = $("#dlgForm"), k = E.karts.find((x) => x.id === kartId), faltam = doKart(E.sessoes).filter(soResumo).length;
   f.innerHTML = `<h2>Descarregar do registador</h2>
     <p>Liga o registador e ativa o WiFi dele. O telemóvel pede para escolheres a rede; as sessões novas vão para <strong>${esc(k?.nome || "")}</strong>.</p>
+    ${faltam ? `<p>Vai também buscar as voltas ${faltam === 1 ? "de 1 sessão que ficou" : `de ${faltam} sessões que ficaram`} a meio.</p>` : ""}
     <p class="muted">Só lê: não apaga nem altera nada no aparelho. Deixa a app aberta até acabar.</p>
     <div class="actions" style="flex-wrap:wrap"><button value="ficheiros" class="ghost">Escolher ficheiros…</button><button value="cancel" class="ghost">Cancelar</button><button value="ok" class="primary">Descarregar</button></div>`;
   f.onsubmit = (ev) => {
@@ -1163,11 +1179,11 @@ async function descarregarRegistador() {
   barra.style.width = "0";
   parar.onclick = () => nativo.enviar("cancelar");
   // Não volta a descarregar o que a conta já tem completo, o que foi apagado aqui, nem o que já foi visto.
-  const feitas = doKart(E.sessoes).filter((s) => (s.telemVer || 0) >= TELEM_VER).map((s) => s.ficheiro || s.id.slice(kartId.length + 1));
+  const feitas = doKart(E.sessoes).filter((s) => (s.telemVer || 0) >= TELEM_VER && !porCompletar(s)).map((s) => s.ficheiro || s.id.slice(kartId.length + 1));
   const apagadas = E.karts.find((k) => k.id === kartId)?.ficheirosApagados || [];
-  // As que só têm o resumo pedem-se sempre, mesmo que este telemóvel já as tenha visto.
-  const incompletas = new Set(doKart(E.sessoes).filter(soResumo).map((s) => s.ficheiro));
-  const vistas = tratadas().filter((id) => !incompletas.has(id));
+  // "Já vista" só serve para as que não estão na conta (curtas); as que estão pedem-se até ficarem completas.
+  const naConta = new Set(doKart(E.sessoes).map((s) => s.ficheiro));
+  const vistas = tratadas().filter((id) => !naConta.has(id));
   let fim = null, erro = "";
   try {
     fim = await nativo.pedir("descarregar", { minVoltas: MIN_VOLTAS, saltar: [...new Set([...feitas, ...apagadas, ...vistas])] }, "fim", (m) => {
@@ -1204,6 +1220,8 @@ function resumoDescarga({ novas, antes }) {
   const dlg = $("#dlg"), f = $("#dlgForm");
   if (dlg.open) return;
   const alertas = tarefasComEstado(E.tarefas, E.contadores, kartId).filter((t) => t.estado !== "ok");
+  // Pelo que havia antes mais o que chegou agora: a conta pode ainda não ter devolvido as gravações.
+  const faltam = [...new Map([...antes, ...novas].map((s) => [s.ficheiro, s])).values()].filter(soResumo).length;
   // A versão já na conta tem o nome da pista resolvido.
   const linhas = novas.map((s) => { const c = E.sessoes.find((x) => x.id === `${kartId}_${s.ficheiro}`); return c ? { ...s, pista: c.pista } : s; }).sort((a, b) => `${b.data} ${b.hora}`.localeCompare(`${a.data} ${a.hora}`));
   const recorde = (s) => {
@@ -1215,6 +1233,7 @@ function resumoDescarga({ novas, antes }) {
     ${linhas.length ? `<table>${linhas.slice(0, 10).map((s) => `<tr class="click" data-nova="${esc(`${kartId}_${s.ficheiro}`)}"><td>${dPT(s.data)} ${esc((s.hora || "").slice(0, 5))}<br><span class="muted">${esc(s.pista || "—")} · ${s.nVoltas} voltas</span></td>
       <td class="n"><strong class="${recorde(s) ? "best" : ""}">${tVolta(s.melhorMs)}</strong>${recorde(s) ? '<br><span class="muted">recorde na pista</span>' : ""}</td></tr>`).join("")}</table>
       ${linhas.length > 10 ? `<p class="muted">E mais ${linhas.length - 10}.</p>` : ""}` : "<p>O registador não tem sessões que ainda não estejam na tua conta.</p>"}
+    ${faltam ? `<p>Ainda ${faltam === 1 ? "faltam as voltas de 1 sessão" : `faltam as voltas de ${faltam} sessões`}. A próxima descarga volta a pedi-${faltam === 1 ? "la" : "las"}.</p>` : ""}
     ${alertas.length ? `<div class="alert ${alertas.some((t) => t.estado === "vencida") ? "vencida" : alertas[0].estado}"><div class="txt"><strong>Manutenção</strong><br><span class="muted">${alertas.slice(0, 3).map((t) => `${esc(t.nome)}: ${faltaTxt(t.falta)}`).join("<br>")}${alertas.length > 3 ? `<br>e mais ${alertas.length - 3}` : ""}</span></div></div>` : ""}
     <div class="actions">${alertas.length ? '<button value="manut" class="ghost">Ver manutenção</button>' : ""}<button value="cancel" class="primary">Fechar</button></div>`;
   f.onsubmit = (ev) => { if (ev.submitter?.value === "manut") mostrar("manutencao"); };
@@ -1240,23 +1259,23 @@ async function enviarGuardados() {
     const lidos = [];
     for (const [i, n] of nomes.entries()) { txt.textContent = `A preparar ${i + 1}/${nomes.length}…`; lidos.push(await nativo.lerFicheiro(n)); }
     const antes = E.sessoes.filter((s) => s.kartId === destino);
-    const novas = await importar(lidos);
-    if (!novas) return;
+    const r = await importar(lidos);
+    if (!r) return;
     let info = null;
     try { info = JSON.parse(guardado("nativoInfo", "null")); } catch {}
     if (info?.kartId === destino) {
       await db.gravar("karts", destino, { registador: { serie: info.serie ?? null, noAparelho: info.noAparelho ?? null, em: info.em } });
       guardar("nativoInfo", "null");
     }
-    const ids = nomes.map((n) => n.match(/^(a_\d+)\.(xrz|hrz)$/i)?.[1]).filter(Boolean);
+    const ids = nomes.map((n) => n.match(/^(a_\d+)\.(xrz|hrz)$/i)?.[1]).filter((id) => id && !r.falhadas.has(id));
     guardar(chaveTratadas(), JSON.stringify([...new Set([...tratadas(), ...ids])]));
     nativo.enviar("limpar", { nomes });
-    return { novas, antes };
+    return { novas: r.novas, antes };
   } finally { aDescarregar = false; }
 }
 
 async function importar(ficheiros, input) {
-  let correuBem = null; // no fim, a lista das sessões que não existiam
+  let correuBem = null; // no fim, as sessões que não existiam e os ficheiros que não se conseguiram ler
   const novas = [];
   if (input) input.value = "";
   ficheiros = ficheiros.filter((f) => /\.(xrz|hrz|xri|csv)$|_odo_\.bin$/i.test(f.name));
@@ -1279,10 +1298,12 @@ async function importar(ficheiros, input) {
       const id = `${kartId}_${s.id}`;
       const ant = existentes.get(id);
       const tel = r.telemetria?.[s.id];
-      if (ant && (ant.temDados || !s.temDados) && (ant.latPista != null || s.latPista == null) && ((ant.telemVer || 0) >= TELEM_VER || !r.lidas.has(s.id))) continue;
+      const cortado = r.cortadas[s.id] || 0;
+      const melhorou = r.lidas.has(s.id) && ant?.cortado && !ant.cortadoFinal;
+      if (ant && !melhorou && (ant.temDados || !s.temDados) && (ant.latPista != null || s.latPista == null) && ((ant.telemVer || 0) >= TELEM_VER || !r.lidas.has(s.id))) continue;
       const extra = {};
       if (!ant || (soResumo(ant) && r.lidas.has(s.id))) novas.push({ ...s, ficheiro: s.id });
-      if (r.lidas.has(s.id)) extra.telemVer = TELEM_VER; // mesmo sem voltas ou GPS: já se leu tudo o que o ficheiro tem
+      if (r.lidas.has(s.id)) Object.assign(extra, { telemVer: TELEM_VER, cortado, cortadoFinal: cortado > 0 && ant?.cortado === cortado });
       if (tel) {
         const { resumo, ...doc } = tel;
         telem.push([id, doc]);
@@ -1304,7 +1325,7 @@ async function importar(ficheiros, input) {
     const nCont = r.contadores ? await gravarLeituras(r.contadores, "registador") : 0;
     txt.textContent = `Feito: ${nNovas} sessões novas ou atualizadas, ${nCont} leituras de contadores novas`
       + (curtas.length ? `, ${curtas.length} sessões curtas removidas.` : ".");
-    correuBem = novas;
+    correuBem = { novas, falhadas: r.falhadas };
   } catch (e) {
     console.error(e);
     txt.textContent = "Erro ao importar: " + e.message;
