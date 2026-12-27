@@ -70,7 +70,7 @@ export function desenharImagem(d) {
 
   // Assinatura
   xadrez(c, M, 1284 + mais, 32, 32, 8);
-  texto("Kart Garage", M + 46, 1310 + mais, 28, { peso: 700 });
+  texto("Kart EncheMais", M + 46, 1310 + mais, 28, { peso: 700 });
   texto(d.site, L - M, 1310 + mais, 24, { cor: COR.suave, lado: "right", max: 600 });
   return cv;
 }

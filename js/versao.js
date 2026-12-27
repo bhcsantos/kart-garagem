@@ -1,6 +1,6 @@
 // Versões da app Android: o APK é publicado nas versões do GitHub (etiqueta app-vN, N = versionCode).
 const REPO = "bhcsantos/kart-garagem";
-export const APK = `https://github.com/${REPO}/releases/latest/download/Kart-Garage.apk`;
+export const APK = `https://github.com/${REPO}/releases/latest/download/Kart-EncheMais.apk`;
 
 /** Versão da app onde o site está aberto. As primeiras não a diziam: contam como 0. */
 export const versaoInstalada = () => Number(navigator.userAgent.match(/KartGarage\/(\d+)/)?.[1] ?? 0);

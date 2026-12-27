@@ -250,7 +250,7 @@ function dialogo(titulo, campos, aoGuardar) {
 }
 
 function semKart(el) {
-  el.innerHTML = `<div class="card empty"><h2>Bem-vindo à Kart Garage</h2>
+  el.innerHTML = `<div class="card empty"><h2>Bem-vindo ao Kart EncheMais</h2>
     <p>Começa por criar o teu kart. Depois importa os ficheiros do registador de dados (sessões e contadores).</p>
     <button class="primary cta" id="primeiroKart">Criar kart</button></div>`;
   $("#primeiroKart").onclick = () => dialogoKart();
@@ -563,7 +563,7 @@ function dialogoPartilha(s) {
   const msg = (t) => { if ($("#ptMsg")) $("#ptMsg").textContent = t; };
   const tipo = () => $("#ptTipo .on").dataset.t;
   const historia = () => $("#ptFormato .on").dataset.f === "historia";
-  const nome = () => `kart-garage-${(s.pista || "").normalize("NFD").replace(/[^A-Za-z0-9]+/g, "").slice(0, 16).toLowerCase() || "pista"}-${s.data}-${tipo() === "volta" ? "volta" + $("#ptVolta").value : "sessao" + (s.hora || "").slice(0, 5).replace(":", "")}${historia() ? "-historia" : ""}.jpg`;
+  const nome = () => `kart-enchemais-${(s.pista || "").normalize("NFD").replace(/[^A-Za-z0-9]+/g, "").slice(0, 16).toLowerCase() || "pista"}-${s.data}-${tipo() === "volta" ? "volta" + $("#ptVolta").value : "sessao" + (s.hora || "").slice(0, 5).replace(":", "")}${historia() ? "-historia" : ""}.jpg`;
   // A imagem fica pronta antes do toque: o browser só deixa partilhar logo a seguir a um toque.
   const refazer = async () => {
     const eu = ++vez;
@@ -579,7 +579,7 @@ function dialogoPartilha(s) {
   };
   const naApp = async (cmd) => {
     if (versaoInstalada() < VERSAO_PARTILHA) return msg("Para partilhar daqui, atualiza a app em Conta › App Android.");
-    try { await nativo.pedir(cmd, { nome: nome(), b64: await partilha.paraB64(blob) }, cmd); if (cmd === "guardarImagem") msg("Guardada nas imagens do telemóvel, no álbum Kart Garage."); }
+    try { await nativo.pedir(cmd, { nome: nome(), b64: await partilha.paraB64(blob) }, cmd); if (cmd === "guardarImagem") msg("Guardada nas imagens do telemóvel."); }
     catch (e) { msg(e.message); }
   };
   const descarregar = () => {
