@@ -1206,7 +1206,7 @@ async function enviarGuardados() {
     let info = null;
     try { info = JSON.parse(guardado("nativoInfo", "null")); } catch {}
     if (info?.kartId === destino) {
-      await db.gravar("karts", destino, { registador: { serie: info.serie, noAparelho: info.noAparelho, em: info.em } });
+      await db.gravar("karts", destino, { registador: { serie: info.serie ?? null, noAparelho: info.noAparelho ?? null, em: info.em } });
       guardar("nativoInfo", "null");
     }
     const ids = nomes.map((n) => n.match(/^(a_\d+)\.(xrz|hrz)$/i)?.[1]).filter(Boolean);
