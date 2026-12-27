@@ -38,7 +38,8 @@ export function aoMudarUtilizador(cb) {
   setTimeout(() => cb(auth.currentUser), 0);
 }
 const semConta = () => Promise.reject(new Error("Sem Firebase configurado: usa “Experimentar sem conta”."));
-export const entrarGoogle = semConta, entrarEmail = semConta, criarConta = semConta, recuperar = semConta;
+export const entrarGoogle = semConta, entrarEmail = semConta, criarConta = semConta, recuperar = semConta, confirmarEmail = semConta;
+export const faltaConfirmar = async () => false;
 
 export function escutar(cb) {
   ouvintes.add(cb);

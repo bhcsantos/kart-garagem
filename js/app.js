@@ -65,6 +65,7 @@ db.aoMudarUtilizador(async (u) => {
   $("#contaBtn").textContent = db === local ? "?" : nomeConta.trim()[0].toUpperCase();
   $("#contaBtn").title = nomeConta;
   db.guardarPerfil({ nome: u.displayName || null, email: u.email || null, ultimoAcesso: agora() }).catch(() => {});
+  avisarEmail();
   pararEscuta = db.escutar((estado) => {
     E = estado; aplicarRemocoes(E.sessoes); resolverPistas(E.sessoes); desenhar();
     if (nativo.disponivel() && !vistosGuardados) { vistosGuardados = true; retomarEnvio(); }
@@ -77,7 +78,7 @@ db.aoMudarUtilizador(async (u) => {
 });
 ligarLogin();
 avisarVersao();
-document.addEventListener("visibilitychange", () => { if (!document.hidden) { avisarVersao(); retomarEnvio(); } });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { avisarVersao(); avisarEmail(); retomarEnvio(); } });
 addEventListener("online", () => retomarEnvio());
 
 /** Envia o que ficou no telemóvel por falta de internet (por exemplo, enquanto estava no WiFi do registador). */
@@ -95,6 +96,21 @@ async function avisarVersao() {
     <div class="row"><button class="ghost" id="versaoDepois">Agora não</button><a class="btn primary" href="${APK}">Descarregar</a></div>`;
   el.hidden = false;
   $("#versaoDepois").onclick = () => { guardar("versaoIgnorada", v.numero); el.hidden = true; };
+}
+
+/** Conta com palavra-passe por confirmar: avisa, sem bloquear nada, e deixa reenviar o email. */
+async function avisarEmail() {
+  const el = $("#avisoEmail"), falta = db.auth.currentUser && await db.faltaConfirmar();
+  if (!falta) { el.hidden = true; return; }
+  if (!el.hidden) return; // já está à vista: não apagar a resposta do reenvio
+  el.innerHTML = `<div><strong>Confirma o teu email</strong><div class="muted" id="emailTxt">Abre o link que enviámos para ${esc(db.auth.currentUser.email)}. Se não o encontras, vê no spam ou pede outro.</div></div>
+    <button class="ghost" id="emailReenviar">Enviar outra vez</button>`;
+  el.hidden = false;
+  $("#emailReenviar").onclick = async (ev) => {
+    ev.target.disabled = true;
+    try { await db.confirmarEmail(); $("#emailTxt").textContent = "Enviado. Abre o link que está no email e volta aqui."; }
+    catch (e) { $("#emailTxt").textContent = traduzErro(e); ev.target.disabled = false; }
+  };
 }
 
 /** No browser de um Android, sugere a app APK. "Agora não" cala de vez; continua em Conta. */
@@ -128,7 +144,7 @@ function ligarLogin() {
   $("#recuperar").onclick = () => {
     const email = f.email.value;
     if (!email) return (msg.textContent = "Escreve o teu email primeiro.");
-    db.recuperar(email).then(() => (msg.textContent = "Enviámos um email para redefinir a palavra-passe.")).catch(erro);
+    db.recuperar(email).then(() => (msg.textContent = "Se houver uma conta com esse email, vais receber um link para mudar a palavra-passe. Vê também o spam.")).catch(erro);
   };
 }
 
@@ -140,6 +156,8 @@ function traduzErro(e) {
   if (c.includes("popup-blocked")) return "O browser bloqueou a janela da Google. Permite janelas (pop-ups) para este site e tenta outra vez.";
   if (c.includes("popup-closed")) return "A janela da Google fechou-se antes de acabares de entrar. Tenta outra vez.";
   if (c.includes("cancelled-popup")) return "";
+  if (c.includes("too-many-requests")) return "Demasiados pedidos seguidos. Espera uns minutos e tenta outra vez.";
+  if (c.includes("invalid-email")) return "Esse email não parece válido.";
   if (c.includes("network-request-failed")) return "Sem ligação à Google. Vê a internet, ou se há um bloqueador de anúncios ativo, e tenta outra vez.";
   return e?.message || String(e);
 }

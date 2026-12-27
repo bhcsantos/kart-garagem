@@ -3,7 +3,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
   getAuth, onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signInWithRedirect, signInWithCredential, getRedirectResult,
-  signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, signOut,
+  signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, sendEmailVerification, signOut,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
@@ -14,6 +14,7 @@ import * as nativo from "./nativo.js";
 
 const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
+auth.languageCode = "pt-PT"; // idioma dos emails do Firebase
 const db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
 
 export const COLECOES = ["karts", "sessoes", "contadores", "tarefas", "manutencoes", "despesas"];
@@ -33,7 +34,20 @@ export const entrarGoogle = () => nativo.disponivel() ? entrarNativo() : signInW
   throw e;
 });
 export const entrarEmail = (e, p) => signInWithEmailAndPassword(auth, e, p);
-export const criarConta = (e, p) => createUserWithEmailAndPassword(auth, e, p);
+/** Cria a conta e pede a confirmação do email; se o envio falhar, a conta fica na mesma e o aviso deixa reenviar. */
+export const criarConta = async (e, p) => {
+  const r = await createUserWithEmailAndPassword(auth, e, p);
+  await confirmarEmail().catch((x) => console.warn("Email de confirmação:", x.code));
+  return r;
+};
+export const confirmarEmail = () => sendEmailVerification(auth.currentUser);
+/** Contas com palavra-passe ainda por confirmar. Pergunta ao servidor, porque a confirmação faz-se noutra página. */
+export const faltaConfirmar = async () => {
+  const u = auth.currentUser;
+  if (!u?.email || u.emailVerified || !u.providerData.some((x) => x.providerId === "password")) return false;
+  await u.reload().catch(() => {});
+  return !auth.currentUser?.emailVerified;
+};
 export const recuperar = (e) => sendPasswordResetEmail(auth, e);
 export const sair = () => signOut(auth);
 export const aoMudarUtilizador = (cb) => onAuthStateChanged(auth, cb);
