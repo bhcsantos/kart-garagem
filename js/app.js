@@ -470,7 +470,7 @@ function detalhe(s, voltaSel = null) {
   const comVel = voltas.some((v) => v.vmax != null);
   el.innerHTML = `
     <div class="sess-cab">
-      <div class="sess-tit"><h2>${esc(s.pista || "Pista sem nome")}</h2><span class="muted">${diaSemana(s.data)} ${dPT(s.data)} · ${esc(s.hora?.slice(0, 5) || "")}</span>${soResumo(s) ? "" : '<button class="ghost btn-partilha" id="partilhar">Partilhar</button>'}</div>
+      <div class="sess-tit"><h2>${esc(s.pista || "Pista sem nome")}</h2><span class="muted">${diaSemana(s.data)} ${dPT(s.data)} · ${esc(s.hora?.slice(0, 5) || "")}</span>${soResumo(s) ? "" : '<button class="primary btn-partilha" id="partilhar">Partilhar</button>'}</div>
       <div class="muted sess-sub">${esc(s.piloto || "")}${s.piloto ? " · " : ""}${esc(s.ficheiro || s.id)}</div>
       ${s.pistaAuto ? `<div class="muted sess-sub">O registador gravou ${esc(s.pistaRegistador || "sem pista")}; juntada a ${esc(s.pista)} ${s.pistaAuto === "gps" ? "pela localização" : "por ser a única pista com nome"}.</div>` : ""}
     </div>

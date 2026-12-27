@@ -321,6 +321,7 @@ a.btn.ghost { color: inherit; }
 
 /* Partilhar */
 .btn-partilha { margin-left: auto; align-self: center; }
+#sessDetalhe { scroll-margin-top: 66px; } /* a barra de cima fica fixa: sem isto tapava o título e o Partilhar */
 #ptVolta { width: 100%; margin-top: 10px; }
 .pt-nome { margin-top: 10px; }
 .pt-nome input { width: auto; }
