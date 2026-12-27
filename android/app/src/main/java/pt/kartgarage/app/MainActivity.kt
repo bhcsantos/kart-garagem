@@ -101,7 +101,7 @@ class MainActivity : ComponentActivity() {
 
     private fun tratar(m: JSONObject, r: JavaScriptReplyProxy) {
         when (m.optString("cmd")) {
-            "descarregar" -> descarregar(ids(m.optJSONArray("saltar")), r)
+            "descarregar" -> descarregar(ids(m.optJSONArray("saltar")), m.optInt("minVoltas", 0), r)
             "cancelar" -> descarga?.close()
             "guardados" -> r.enviar("guardados", "ficheiros" to JSONArray(guardados()))
             "ler" -> {
@@ -121,7 +121,7 @@ class MainActivity : ComponentActivity() {
 
     private fun guardados() = pasta.list()?.filter { Registador.nomeSeguro(it) && !it.endsWith(".parte") }?.sorted().orEmpty()
 
-    private fun descarregar(saltar: Set<String>, r: JavaScriptReplyProxy) {
+    private fun descarregar(saltar: Set<String>, minVoltas: Int, r: JavaScriptReplyProxy) {
         if (descarga != null) return r.enviar("erro", "texto" to "Já há uma descarga a decorrer.")
         val d = Descarga(applicationContext, pasta)
         descarga = d
@@ -129,7 +129,7 @@ class MainActivity : ComponentActivity() {
         thread(name = "descarga") {
             var erro: Exception? = null
             var n: Resultado? = null
-            try { n = d.correr(saltar) { txt, feito, total -> r.enviar("estado", "texto" to txt, "feito" to feito, "total" to total) } }
+            try { n = d.correr(saltar, minVoltas) { txt, feito, total -> r.enviar("estado", "texto" to txt, "feito" to feito, "total" to total) } }
             catch (e: Exception) { erro = e }
             runOnUiThread {
                 descarga = null

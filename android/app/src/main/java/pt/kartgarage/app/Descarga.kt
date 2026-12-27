@@ -25,7 +25,7 @@ class Descarga(private val ctx: Context, private val pasta: File) : Closeable {
     @Volatile private var reg: Registador? = null
     @Volatile private var cancelado = false
 
-    fun correr(saltar: Set<String>, estado: (String, Long, Long) -> Unit): Resultado {
+    fun correr(saltar: Set<String>, minVoltas: Int, estado: (String, Long, Long) -> Unit): Resultado {
         try {
             estado("À procura do WiFi do registador…", 0, 0)
             val rede = pedirRede()
@@ -44,18 +44,25 @@ class Descarga(private val ctx: Context, private val pasta: File) : Closeable {
                 ?.let { guardar("_odo_.bin", r.ler("0:/" + it.nome)) }
             estado("A ver que sessões há…", 0, 0)
             val lista = r.listar("1:/mem")
+            // O resumo diz quantas voltas tem cada sessão: as saídas curtas, que o site descarta, nem se descarregam.
+            var curtas = emptySet<String>()
+            lista.firstOrNull { it.nome.equals("summary1.csv", true) && it.tamanho > 0 }?.let {
+                val csv = r.ler("1:/mem/" + it.nome)
+                guardar(it.nome, csv)
+                curtas = Registador.curtas(String(csv, Charsets.ISO_8859_1), lista, minVoltas)
+            }
             val quero = lista.filter { e ->
                 val id = Registador.idSessao(e.nome)
                 Registador.nomeSeguro(e.nome) && e.tamanho > 0 && when {
-                    e.nome.equals("summary1.csv", true) -> true
-                    id == null || id in saltar -> false
+                    id == null || id in saltar || id in curtas -> false
                     else -> File(pasta, e.nome).length() != e.tamanho.toLong()
                 }
-            }.sortedWith(compareBy({ !it.nome.endsWith(".csv", true) }, { it.nome }))
+            }.sortedBy { it.nome }
+            val ids = quero.mapNotNull { Registador.idSessao(it.nome) }.distinct()
             val total = quero.sumOf { it.tamanho.toLong() }
             var feito = 0L
-            quero.forEachIndexed { i, e ->
-                val txt = "A descarregar ${e.nome} (${i + 1}/${quero.size})"
+            quero.forEach { e ->
+                val txt = "A descarregar sessão ${ids.indexOf(Registador.idSessao(e.nome)) + 1} de ${ids.size}"
                 var ultimo = 0L
                 estado(txt, feito, total)
                 val dados = r.ler("1:/mem/" + e.nome) { n, _ ->
@@ -65,7 +72,7 @@ class Descarga(private val ctx: Context, private val pasta: File) : Closeable {
                 feito += e.tamanho
             }
             fun contar(l: List<Registador.Entrada>) = l.mapNotNull { Registador.idSessao(it.nome) }.distinct().size
-            return Resultado(contar(quero), contar(lista), r.serie)
+            return Resultado(ids.size, contar(lista), r.serie)
         } catch (e: IOException) {
             throw if (cancelado) IOException("Cancelado. O que já foi descarregado ficou guardado no telemóvel.") else e
         } finally {

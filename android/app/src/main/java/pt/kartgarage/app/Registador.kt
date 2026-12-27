@@ -211,6 +211,18 @@ class Registador(
             if (b.size >= 100 && String(b, 84, 3, Charsets.ISO_8859_1) == "idn") le(b).getInt(96).toLong() and 0xFFFFFFFFL else null
         fun nomeSeguro(n: String) = SEGURO.matches(n) && ".." !in n
         private val SESSAO = Regex("^(a_\\d+)\\.(xrz|hrz|xri)$", RegexOption.IGNORE_CASE)
+        /** Ficheiros que o summary1.csv diz terem menos de [minimo] voltas. Só conta se o tamanho bater certo com o da lista. */
+        fun curtas(csv: String, lista: List<Entrada>, minimo: Int): Set<String> {
+            val linhas = csv.lines().filter { it.isNotBlank() }.map { it.split(",") }
+            val cab = linhas.firstOrNull() ?: return emptySet()
+            val (nome, tam, voltas) = listOf("name", "size", "nlap").map { cab.indexOf(it) }
+            if (nome < 0 || tam < 0 || voltas < 0) return emptySet()
+            val tamanhos = lista.associate { it.nome.lowercase() to it.tamanho }
+            return linhas.drop(1).filter { l ->
+                val n = l.getOrNull(voltas)?.toIntOrNull()
+                n != null && n in 1 until minimo && l.getOrNull(tam)?.toIntOrNull() == tamanhos[l[nome].lowercase()]
+            }.mapNotNull { idSessao(it[nome]) }.toSet()
+        }
         fun idSessao(n: String) = SESSAO.find(n)?.groupValues?.get(1)?.lowercase()
     }
 }

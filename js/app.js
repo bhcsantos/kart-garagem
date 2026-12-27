@@ -1155,7 +1155,7 @@ async function descarregarRegistador() {
   const apagadas = E.karts.find((k) => k.id === kartId)?.ficheirosApagados || [];
   let fim = null, erro = "";
   try {
-    fim = await nativo.pedir("descarregar", { saltar: [...new Set([...feitas, ...apagadas, ...tratadas()])] }, "fim", (m) => {
+    fim = await nativo.pedir("descarregar", { minVoltas: MIN_VOLTAS, saltar: [...new Set([...feitas, ...apagadas, ...tratadas()])] }, "fim", (m) => {
       txt.textContent = m.texto;
       barra.style.width = m.total ? `${(100 * m.feito) / m.total}%` : "0";
     });
@@ -1260,13 +1260,14 @@ async function importar(ficheiros, input) {
       const id = `${kartId}_${s.id}`;
       const ant = existentes.get(id);
       const tel = r.telemetria?.[s.id];
-      if (ant && (ant.temDados || !s.temDados) && (ant.latPista != null || s.latPista == null) && ((ant.telemVer || 0) >= TELEM_VER || !tel)) continue;
+      if (ant && (ant.temDados || !s.temDados) && (ant.latPista != null || s.latPista == null) && ((ant.telemVer || 0) >= TELEM_VER || !s.temDados)) continue;
       const extra = {};
       if (!ant) novas.push({ ...s, ficheiro: s.id });
+      if (s.temDados) extra.telemVer = TELEM_VER; // mesmo sem GPS: já se leu tudo o que o ficheiro tem
       if (tel) {
         const { resumo, ...doc } = tel;
         telem.push([id, doc]);
-        Object.assign(extra, { temTelemetria: true, telemVer: TELEM_VER, tempAparelho: resumo.tempAparelho ?? undefined, bateriaV: resumo.bateriaV ?? undefined,
+        Object.assign(extra, { temTelemetria: true, tempAparelho: resumo.tempAparelho ?? undefined, bateriaV: resumo.bateriaV ?? undefined,
           sensoresTemp: resumo.sensoresTemp.length ? resumo.sensoresTemp : undefined,
           voltas: (s.voltas || []).map((v) => ({ ...v, ...(resumo.porVolta[v.n] || {}) })) });
       } else if (ant?.temTelemetria) extra.temTelemetria = true;

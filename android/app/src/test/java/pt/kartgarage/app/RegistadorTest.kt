@@ -101,6 +101,15 @@ class RegistadorTest {
 
     @Test fun soExistemPedidosDeLeitura() = assertEquals(listOf(2 to 4, 5 to 4), Registador.Pedido.entries.map { it.a to it.b })
 
+    @Test fun saltaAsCurtasDoResumo() {
+        val l = listOf("a_1.xrz" to 10, "a_2.hrz" to 20, "a_3.xrz" to 30, "a_4.xrz" to 40, "a_5.xrz" to 50).map { Registador.Entrada(it.first, it.second) }
+        // a_3 tem voltas, a_4 cresceu desde o resumo, a_5 não diz as voltas: essas descarregam-se.
+        val csv = "name,size,date,nlap,\r\na_1.xrz,10,x,1,\r\na_2.hrz,20,x,2,\r\na_3.xrz,30,x,3,\r\na_4.xrz,39,x,1,\r\na_5.xrz,50,x,,\r\n"
+        assertEquals(setOf("a_1", "a_2"), Registador.curtas(csv, l, 3))
+        assertEquals(emptySet<String>(), Registador.curtas(csv, l, 0))
+        assertEquals(emptySet<String>(), Registador.curtas("", l, 3))
+    }
+
     @Test fun nomes() {
         assertFalse(Registador.nomeSeguro("../x")); assertFalse(Registador.nomeSeguro("a/b")); assertTrue(Registador.nomeSeguro("_odo_.bin"))
         assertEquals("a_2453", Registador.idSessao("a_2453.xrz")); assertNull(Registador.idSessao("summary1.csv"))

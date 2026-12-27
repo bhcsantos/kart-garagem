@@ -1,1 +1,1 @@
-A app passa a avisar quando há uma versão nova e reconhece o teu registador pelo número de série.
+A descarga salta as saídas de 1 ou 2 voltas e mostra quantas sessões faltam.
