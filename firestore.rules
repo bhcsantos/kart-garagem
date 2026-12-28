@@ -15,6 +15,13 @@ service cloud.firestore {
       return request.resource.data.kartId is string;
     }
 
+    // Fim de cada setor das pistas, já analisado: qualquer conta consulta um quadrado de cada vez (sem listar);
+    // só a conta que gere o site escreve.
+    match /setores/{quadrado} {
+      allow get: if request.auth != null;
+      allow write: if dono('xUsPLDRiqgfHTtC70swDw34ezOw2');
+    }
+
     match /users/{uid} {
       allow read, delete: if dono(uid);
       allow create, update: if dono(uid) && tamanhoOk();

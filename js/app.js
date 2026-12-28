@@ -4,7 +4,7 @@ import * as meteo from "./meteo.js";
 import * as nativo from "./nativo.js";
 import * as partilha from "./partilha.js";
 import { calcularSetores } from "./setores.js";
-import { lerPistas, RAIO_KM } from "./pistas.js";
+import { analisarPistas, quadrado } from "./pistas.js";
 import { APK, versaoInstalada, ultimaVersao } from "./versao.js";
 import {
   CONTADOR_BASE, TAREFAS_EXEMPLO, PLANOS, VERIFICACOES_SESSAO, ultimasLeituras, leituraBase, tarefasComEstado, resumoCustos,
@@ -40,7 +40,7 @@ let E = null;            // estado: { karts, sessoes, contadores, tarefas, manut
 let kartId = guardado("kart", "");
 let separador = guardado("tab", "painel");
 let sessaoSel = null;
-let pistasConta = null; // pistas importadas pelo utilizador (promessa: lê-se só quando é preciso)
+const setoresZona = new Map(); // setores já analisados, por quadrado de 1 grau (promessas: lê-se só quando é preciso)
 
 /** Só chegou o resumo do registador: o ficheiro com as voltas ainda não foi lido. */
 const soResumo = (s) => !s.temDados && !(s.voltas || []).length && (s.nVoltas || 0) >= MIN_VOLTAS;
@@ -57,7 +57,7 @@ db = !configurado() || local.ativo() ? local : await import("./db.js");
 let pararEscuta = null;
 db.aoMudarUtilizador(async (u) => {
   pararEscuta?.();
-  E = null; pistasConta = null;
+  E = null; setoresZona.clear();
   $("#login").hidden = !!u;
   $("#app").hidden = !u;
   if (!u) {
@@ -675,14 +675,19 @@ const naDist = (P, d) => { // amostra mais próxima de uma distância (pesquisa 
   return lo > 0 && d - P[lo - 1].d < P[lo].d - d ? lo - 1 : lo;
 };
 
-const obterPistas = () => (pistasConta ??= db.lerPerfil().then((p) => p?.pistas || []).catch((e) => { console.error(e); pistasConta = null; return []; }));
+/** Setores analisados à volta desta sessão, iguais para todas as contas. Sem rede ou sem dados: lista vazia. */
+function obterSetores(T) {
+  const q = quadrado(T.lat0, T.lon0);
+  if (!setoresZona.has(q)) setoresZona.set(q, db.lerSetores(q).catch((e) => { console.warn("Setores:", e.message); setoresZona.delete(q); return []; }));
+  return setoresZona.get(q);
+}
 
 /** Volta teórica (quadro em cima) e onde a melhor volta perde tempo, setor a setor. */
 async function mostrarSetores(s, T) {
   const caixa = $("#setores"), quadro = $("#teorica");
   if (!caixa || caixa.dataset.feito) return;
   caixa.dataset.feito = "1";
-  const pistas = T ? await obterPistas() : [];
+  const pistas = T ? await obterSetores(T) : [];
   if (caixa !== $("#setores")) return; // entretanto mudou de sessão
   let R = null;
   try { R = T && calcularSetores(T, (s.voltas || []).filter((v) => v.tipo === "completa").map((v) => v.n), pistas); } catch (e) { console.error(e); }
@@ -700,7 +705,7 @@ async function mostrarSetores(s, T) {
     <details class="set-todas"><summary>Todas as voltas por setor</summary><div class="tbl"><table class="setores"><thead><tr><th>Volta</th>${R.melhores.map((_, i) => `<th class="n">${i + 1}</th>`).join("")}</tr></thead><tbody>
       ${R.voltas.map((v) => `<tr class="${v === R.melhor ? "best" : ""}"><td>${v.n}</td>${v.tempos.map((t, i) => `<td class="n ${R.melhores[i].n === v.n ? "rec" : ""}">${s2(t)}</td>`).join("")}</tr>`).join("")}
     </tbody></table></div></details>
-    <div class="hint">Cada setor é uma reta e a curva seguinte, e acaba à saída da curva${R.pista ? `, pelo traçado importado: ${esc(R.pista.nome)}` : ", pela trajetória das tuas voltas"}. O registador não grava setores: são calculados pelo GPS, com um erro de alguns centésimos em cada um.</div>`;
+    <div class="hint">Cada curva é um setor e cada reta entre curvas é outro${R.conhecida ? ", nos mesmos sítios em todas as sessões desta pista" : ". As curvas são encontradas pela trajetória das tuas voltas"}. O registador não grava setores: são calculados pelo GPS, com um erro de alguns centésimos em cada um.</div>`;
 }
 
 /** Traçado com os setores em duas cores alternadas e numerados. */
@@ -1255,8 +1260,8 @@ vistas.conta = (el) => {
         <div class="row"><button class="ghost" id="editarKart">Editar</button><button class="link danger" id="apagarKart">Apagar kart e os seus dados</button></div>` : '<p class="muted">Nenhum.</p>'}</div>
       <div class="card"><h3>Os teus dados</h3><p class="muted">Exporta tudo num ficheiro JSON, ou apaga todos os dados guardados (a conta de login mantém-se).</p>
         <div class="row"><button class="ghost" id="irDados2">Limpar dados</button><button class="ghost" id="exportar">Exportar JSON</button><button class="link danger" id="apagarTudo">Apagar todos os dados</button></div></div>
-      <div class="card"><h3>Pistas</h3><p class="muted" id="pistasInfo">O traçado de cada pista, para os setores.</p>
-        <button class="ghost" id="importarPistas">Importar ficheiro .ztracks</button></div>
+      ${db.gereSetores() ? `<div class="card"><h3>Setores das pistas</h3><p class="muted">Analisa um ficheiro .ztracks e guarda, para todas as contas, só onde acaba cada setor. Os nomes e os traçados não são guardados.</p>
+        <button class="ghost" id="importarPistas">Analisar ficheiro .ztracks</button></div>` : ""}
       <div class="card"><h3>App Android</h3><p class="muted" id="versaoApp">Descarrega as sessões diretamente do registador, por WiFi.</p>
         <a class="btn ghost" href="app.html">${nativo.disponivel() ? "Ver versões" : "Instalar no telemóvel"}</a></div>
     </div>
@@ -1266,8 +1271,7 @@ vistas.conta = (el) => {
     const minha = versaoInstalada(), p = $("#versaoApp");
     if (p && v) p.textContent = v.numero > minha ? `Há uma versão nova: ${v.nome}.` : `Tens a versão mais recente (${v.nome}).`;
   });
-  obterPistas().then((l) => { if (l.length && $("#pistasInfo")) $("#pistasInfo").textContent = `${l.length} pistas guardadas, só na tua conta. Se fores correr longe, importa outra vez o ficheiro depois de teres lá uma sessão.`; });
-  $("#importarPistas").onclick = () => $("#ficheiros").click();
+  if ($("#importarPistas")) $("#importarPistas").onclick = () => $("#ficheiroPistas").click();
   $("#irDados2").onclick = () => mostrar("dados");
   if (k) {
     $("#editarKart").onclick = () => dialogoKart(k);
@@ -1291,7 +1295,7 @@ vistas.conta = (el) => {
   };
   $("#apagarTudo").onclick = async () => {
     if (prompt('Isto apaga TODOS os teus karts, sessões, contadores, manutenções e despesas. Escreve "APAGAR" para confirmar.') !== "APAGAR") return;
-    await db.apagarTudo(); pistasConta = null;
+    await db.apagarTudo();
     for (const c of Object.keys(localStorage)) if (c.startsWith("nativoTratadas_")) localStorage.removeItem(c);
   };
 };
@@ -1442,6 +1446,7 @@ $("#importar").onclick = () => {
 };
 $("#importarPasta").onclick = () => { if (E && kartId) $("#pasta").click(); };
 $("#ficheiros").onchange = (e) => importar([...e.target.files], e.target);
+$("#ficheiroPistas").onchange = (e) => { const f = e.target.files[0]; if (f) importarPistas(f).finally(() => (e.target.value = "")); };
 $("#pasta").onchange = (e) => importar([...e.target.files], e.target);
 
 /* App Android: do registador para o telemóvel e daí para a conta (a mesma do site). */
@@ -1567,23 +1572,21 @@ async function enviarGuardados() {
   } finally { aDescarregar = false; }
 }
 
-/** Pistas de um ficheiro .ztracks do utilizador: ficam na conta dele as que estão perto das sessões. */
+/** Analisa um ficheiro .ztracks e guarda os setores para todas as contas (só quem gere o site). */
 async function importarPistas(ficheiro) {
-  const sitios = [...new Map((E.sessoes || []).filter((s) => s.latPista != null).map((s) => [`${s.latPista.toFixed(1)},${s.lonPista.toFixed(1)}`, { lat: s.latPista, lon: s.lonPista }])).values()];
-  if (!sitios.length) return alert("Importa primeiro uma sessão com GPS: as pistas guardam-se pela distância às tuas sessões.");
+  if (!db.gereSetores()) return alert("Não precisas de importar pistas: o site já trata dos setores.");
   const painel = $("#progresso"), txt = $("#progressoTxt"), barra = $("#progressoBarra");
+  const passo = (o) => (i, n) => { txt.textContent = `${o}: ${i}/${n}`; barra.style.width = `${(100 * i) / n}%`; };
   painel.hidden = false; txt.textContent = "A abrir o ficheiro das pistas…"; barra.style.width = "0";
   try {
-    const r = await lerPistas(new Uint8Array(await ficheiro.arrayBuffer()), sitios, (i, n) => { txt.textContent = `A ler pistas: ${i}/${n}`; barra.style.width = `${(100 * i) / n}%`; });
-    if (!r.pistas.length) txt.textContent = "Não encontrei pistas perto das tuas sessões nesse ficheiro.";
-    else {
-      await db.guardarPerfil({ pistas: r.pistas, pistasEm: agora() });
-      pistasConta = Promise.resolve(r.pistas);
-      txt.textContent = `Feito: ${r.pistas.length} pistas a menos de ${RAIO_KM} km das tuas sessões (o ficheiro tem ${r.noFicheiro}).`;
-      desenhar();
-    }
+    const r = await analisarPistas(new Uint8Array(await ficheiro.arrayBuffer()), passo("A analisar pistas"));
+    if (!r.pistas) throw new Error("o ficheiro não tem pistas que se consigam analisar");
+    await db.guardarSetores([...r.quadros], passo("A guardar setores"));
+    setoresZona.clear();
+    txt.textContent = `Feito: setores de ${r.pistas} pistas guardados para todas as contas.`;
     barra.style.width = "100%";
-  } catch (e) { console.error(e); txt.textContent = "Erro ao importar as pistas: " + e.message; }
+    desenhar();
+  } catch (e) { console.error(e); txt.textContent = "Erro ao analisar as pistas: " + e.message; }
   setTimeout(() => (painel.hidden = true), 8000);
 }
 
@@ -1591,8 +1594,6 @@ async function importar(ficheiros, input) {
   let correuBem = null; // no fim, as sessões que não existiam e os ficheiros que não se conseguiram ler
   const novas = [];
   if (input) input.value = "";
-  const comPistas = ficheiros.find((f) => /\.ztracks$/i.test(f.name));
-  if (comPistas) { await importarPistas(comPistas); if (ficheiros.length === 1) return null; }
   ficheiros = ficheiros.filter((f) => /\.(xrz|hrz|xri|csv)$|_odo_\.bin$/i.test(f.name));
   if (!ficheiros.length) return alert("Não encontrei ficheiros do registador (.xrz, .hrz, .xri, summary1.csv, _odo_.bin).");
   const painel = $("#progresso"), txt = $("#progressoTxt"), barra = $("#progressoBarra");

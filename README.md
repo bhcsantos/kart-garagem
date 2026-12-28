@@ -20,7 +20,7 @@ Multi-utilizador: cada piloto entra com a sua conta e guarda o histórico dos se
 | `js/config.js` | Configuração pública do projeto Firebase |
 | `js/xrk.js` | Leitura dos ficheiros do registador (`.xrz/.hrz`, `.xri`, `summary1.csv`, `_odo_.bin`) |
 | `js/manutencao.js` | Estado das tarefas e resumo de custos (partilhado com os futuros lembretes) |
-| `firestore.rules` | Regras de segurança: cada utilizador só acede a `users/{uid}/…` |
+| `firestore.rules` | Regras de segurança: cada utilizador só acede a `users/{uid}/…`; `setores/` é de leitura comum e só o gestor escreve |
 | `ajuda.html`, `privacidade.html` | Ajuda e política de privacidade |
 
 ## Modelo de dados (Firestore)

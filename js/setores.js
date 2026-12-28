@@ -1,9 +1,13 @@
 // Setores de uma sessão e volta teórica (a soma do melhor de cada setor). O registador só grava o tempo da volta
-// inteira: os setores tiram-se da telemetria. Cada um é uma reta e a curva seguinte, e acaba à saída da curva.
+// inteira: os setores tiram-se da telemetria. Cada curva é um setor e cada reta entre curvas é outro.
 
+// Medidas para um kartódromo (até 1 km); em pistas maiores crescem com o comprimento.
 const RAIO_M = 90;      // só é curva o que roda mais apertado do que isto
-const ANGULO = 20;      // e que vira pelo menos estes graus
-const DUPLA = 45;       // graus de cada lado para separar duas curvas seguidas para o mesmo lado
+const BORDA_M = 60;     // e começa e acaba onde o raio passa por aqui
+const RETA_M = 35;      // entre duas curvas, uma reta a partir disto é um setor
+const JUNTA_M = 20;     // intervalo entre duas partes grandes da mesma curva
+const ANGULO = 20;      // uma curva vira pelo menos estes graus
+const GRANDE = 45;      // graus de uma parte grande
 const PASSO_M = 2;      // pontos do traçado
 const LARGURA_M = 15;   // afastamento máximo ao cruzar a linha de um setor
 
@@ -42,28 +46,40 @@ function regular(xy) {
   return { pts: Array.from({ length: n }, (_, k) => { const p = em(P, "d", (k * comp) / n); return [p.x, p.y]; }), passo: comp / n, comp };
 }
 
-/** Onde acaba cada curva (índice do ponto do traçado), pela mudança de direção. */
-function fimDasCurvas({ pts, passo }) {
-  const n = pts.length, em = (k) => pts[(k + n) % n], J = Math.round(6 / passo);
+/** Onde acaba cada setor (índice do ponto do traçado), pela mudança de direção. O último acaba na meta e não entra. */
+function fimDosSetores({ pts, passo, comp }) {
+  const n = pts.length, em = (k) => pts[(k + n) % n], J = Math.round(6 / passo), escala = Math.max(1, comp / 1000);
   const bruto = pts.map((p, k) => {
     const a = em(k - J), b = em(k + J), h = Math.atan2(b[1] - p[1], b[0] - p[0]) - Math.atan2(p[1] - a[1], p[0] - a[0]);
     return Math.atan2(Math.sin(h), Math.cos(h)) / (J * passo); // curvatura (1/raio)
   });
   const K = bruto.map((_, k) => (bruto[(k + n - 1) % n] + bruto[k] + bruto[(k + 1) % n]) / 3);
-  const curvas = [];
+  const partes = [];
   K.forEach((v, k) => {
-    if (Math.abs(v) < 1 / RAIO_M) return;
-    const u = curvas[curvas.length - 1];
-    if (u && u.lado === Math.sign(v) && (k - u.b) * passo <= 20) u.b = k; else curvas.push({ lado: Math.sign(v), a: k, b: k });
+    if (Math.abs(v) < 1 / (RAIO_M * escala)) return;
+    const u = partes[partes.length - 1];
+    if (u && u.lado === Math.sign(v) && (k - u.b) * passo <= 6) u.b = k; else partes.push({ lado: Math.sign(v), a: k, b: k });
   });
-  const angulo = (a, b) => graus(K.slice(a, b + 1).reduce((s, v) => s + v * passo, 0)), pico = (a, b) => Math.max(...K.slice(a, b + 1).map(Math.abs));
-  // Duas curvas para o mesmo lado com um troço quase a direito no meio são duas curvas.
-  const separar = ({ lado, a, b }) => {
-    let m = -1;
-    for (let k = a + 1; k < b; k++) if (angulo(a, k) >= DUPLA && angulo(k, b) >= DUPLA && (m < 0 || Math.abs(K[k]) < Math.abs(K[m]))) m = k;
-    return m > 0 && Math.abs(K[m]) < 0.4 * Math.min(pico(a, m), pico(m, b)) ? [...separar({ lado, a, b: m }), ...separar({ lado, a: m, b })] : [{ a, b }];
-  };
-  return curvas.filter((c) => angulo(c.a, c.b) >= ANGULO).flatMap(separar).map((c) => c.b);
+  for (const c of partes) c.graus = graus(K.slice(c.a, c.b + 1).reduce((s, v) => s + v * passo, 0));
+  const curvas = [];
+  for (const c of partes) {
+    if (c.graus < ANGULO) continue;
+    const u = curvas[curvas.length - 1];
+    if (u && u.lado === c.lado && Math.min(u.graus, c.graus) >= GRANDE && (c.a - u.b) * passo <= JUNTA_M * escala) { u.b = c.b; u.graus += c.graus; } else curvas.push({ ...c });
+  }
+  const reta = (RETA_M * escala) / passo, fins = [];
+  let antes = 0, larga = 0; // onde acabou a curva anterior (ou a meta), na borda e ao todo
+  for (const c of curvas) {
+    let { a, b } = c;
+    const borda = Math.min(1 / (BORDA_M * escala), 0.9 * Math.max(...K.slice(a, b + 1).map(Math.abs)));
+    while (Math.abs(K[a]) < borda) a++;
+    while (Math.abs(K[b]) < borda) b--;
+    if (antes > 0 && c.a - larga >= reta) fins.push(antes);
+    if (antes > 0 || c.a >= reta) fins.push(a); // sem reta pelo meio, o setor muda onde começa a curva seguinte
+    antes = b; larga = c.b;
+  }
+  if (antes > 0 && n - larga >= reta) fins.push(antes);
+  return fins;
 }
 
 /** Traçado típico das voltas, quando não há o da pista. */
@@ -73,24 +89,40 @@ function tracadoDasVoltas(voltas) {
   return regular(xy);
 }
 
-/** Das pistas importadas, a que bate certo com a volta (sítio, comprimento e forma), já no referencial da sessão. */
+/** Linhas perpendiculares ao traçado no fim de cada setor (o último acaba na meta e não leva linha). */
+function linhasDe({ pts, comp }, fins) {
+  const n = pts.length;
+  return fins.map((k) => {
+    const [x, y] = pts[k], a = pts[(k + n - 2) % n], b = pts[(k + 2) % n];
+    return { f: k / n, x, y, rumo: Math.atan2(b[1] - a[1], b[0] - a[0]), d: (k / n) * comp };
+  });
+}
+
+/**
+ * Só o resultado da análise de um traçado [[x, y], ...] (metros a partir da meta): comprimento e fim de cada setor
+ * "x,y,rumo,distância" (dm, dm, graus, m), nos dois sentidos, porque a saída de uma curva muda com o sentido.
+ */
+export function analisarTracado(xy) {
+  const um = (l) => { const tr = regular(l); return linhasDe(tr, fimDosSetores(tr)).map((g) => [g.x * 10, g.y * 10, (g.rumo * 180) / Math.PI, g.d].map(Math.round).join()).join(";"); };
+  return { c: Math.round(regular(xy).comp), s: um(xy), r: um([...xy].reverse()) };
+}
+
+/** Dos setores já analisados, os da pista que bate certo com a volta (sítio, comprimento e passagem em cada linha). */
 export function reconhecerPista(pistas, T, L) {
   const kx = 111320 * Math.cos((T.lat0 * Math.PI) / 180);
   let melhor = null;
   for (const p of pistas || []) {
-    const dx = (p.lon - T.lon0) * kx, dy = (p.lat - T.lat0) * 110574;
-    if (Math.hypot(dx, dy) > 3000) continue;
-    const v = p.xy.split(",").map(Number), xy = [];
-    for (let i = 0; i < v.length; i += 2) xy.push([v[i] / 10 + dx, v[i + 1] / 10 + dy]);
-    let tr = regular(xy);
-    if (Math.abs(tr.comp / L.comp - 1) > 0.06) continue;
-    const erro = (Q) => { const n = 60; let s = 0; for (let k = 0; k < n; k++) { const a = em(L.P, "d", (L.comp * k) / n), b = Q[Math.floor((Q.length * k) / n)]; s += Math.hypot(a.x - b[0], a.y - b[1]); } return s / n; };
-    const inv = [tr.pts[0], ...tr.pts.slice(1).reverse()], e1 = erro(tr.pts), e2 = erro(inv); // há pistas que se correm nos dois sentidos
-    if (e2 < e1) tr = { ...tr, pts: inv };
-    const e = Math.min(e1, e2);
-    if (e < 25 && (!melhor || e < melhor.e)) melhor = { e, pista: p, tr };
+    const dx = (p.lon - T.lon0) * kx, dy = (p.lat - T.lat0) * 110574, dif = Math.abs(p.c / L.comp - 1);
+    if (Math.hypot(dx, dy) > 3000 || dif > 0.06) continue;
+    for (const texto of [p.s, p.r]) {
+      if (!texto) continue;
+      const linhas = texto.split(";").map((g) => { const [x, y, r, d] = g.split(",").map(Number); return { f: d / p.c, x: x / 10 + dx, y: y / 10 + dy, rumo: (r * Math.PI) / 180 }; });
+      const erros = [{ f: 0, x: dx, y: dy }, ...linhas].map((g) => { const q = em(L.P, "d", L.comp * g.f); return Math.hypot(q.x - g.x, q.y - g.y); });
+      const e = erros.reduce((a, b) => a + b, 0) / erros.length;
+      if (e < 25 && Math.max(...erros) < 60 && (!melhor || e + dif * 500 < melhor.e)) melhor = { e: e + dif * 500, linhas };
+    }
   }
-  return melhor;
+  return melhor?.linhas || null;
 }
 
 /** Tempo a que a volta cruza cada linha, ou null se falhar alguma (ex.: cortou a pista). */
@@ -111,8 +143,8 @@ function cruzamentos(L, linhas) {
 }
 
 /**
- * T: telemetria já descodificada; numeros: voltas completas que contam; pistas: as que o utilizador importou.
- * Devolve { pista, voltas: [{ n, s, tempos }], melhores: [{ s, n }], teorica, melhor, traco } (tempos em segundos) ou null.
+ * T: telemetria já descodificada; numeros: voltas completas que contam; pistas: setores já analisados perto desta sessão.
+ * Devolve { conhecida, voltas: [{ n, s, tempos }], melhores: [{ s, n }], teorica, melhor, traco } (tempos em segundos) ou null.
  */
 export function calcularSetores(T, numeros, pistas = []) {
   const quero = new Set(numeros);
@@ -124,13 +156,9 @@ export function calcularSetores(T, numeros, pistas = []) {
   const tipicas = boas.filter((L) => L.s < tMed * 1.08);
   if (tipicas.length < 3) return null;
   const ref = tipicas.reduce((a, L) => (L.s < a.s ? L : a));
-  const oficial = reconhecerPista(pistas, T, ref), tr = oficial?.tr || tracadoDasVoltas(tipicas), n = tr.pts.length;
-  const fins = fimDasCurvas(tr).slice(0, -1); // o último setor acaba na meta
-  if (!fins.length) return null;
-  const linhas = fins.map((k) => {
-    const [x, y] = tr.pts[k], a = tr.pts[(k + n - 2) % n], b = tr.pts[(k + 2) % n], h = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-    return { f: k / n, x, y, ux: (b[0] - a[0]) / h, uy: (b[1] - a[1]) / h };
-  });
+  const tr = tracadoDasVoltas(tipicas), n = tr.pts.length, conhecida = reconhecerPista(pistas, T, ref);
+  const linhas = (conhecida || linhasDe(tr, fimDosSetores(tr))).map((g) => ({ ...g, ux: Math.cos(g.rumo), uy: Math.sin(g.rumo) }));
+  if (!linhas.length) return null;
   const voltas = boas.map((L) => {
     const ts = cruzamentos(L, linhas);
     return ts && { n: L.n, s: L.s, tempos: ts.slice(1).map((t, i) => t - ts[i]) };
@@ -138,7 +166,9 @@ export function calcularSetores(T, numeros, pistas = []) {
   const melhor = voltas.find((v) => v.n === ref.n);
   if (voltas.length < 3 || !melhor) return null;
   const melhores = linhas.concat(0).map((_, i) => voltas.reduce((a, v) => (!a || v.tempos[i] < a.s ? { s: v.tempos[i], n: v.n } : a), null));
-  const cortes = [0, ...fins, n];
-  const traco = cortes.slice(1).map((f, i) => Array.from({ length: f - cortes[i] + 1 }, (_, k) => tr.pts[(cortes[i] + k) % n]));
-  return { pista: oficial?.pista || null, voltas, melhores, teorica: melhores.reduce((a, m) => a + m.s, 0), melhor, traco };
+  // No mapa, cada setor acaba no ponto do traçado mais perto da sua linha.
+  const perto = (g) => { let m = 0, dm = Infinity; for (let k = Math.max(1, Math.floor((g.f - 0.06) * n)); k <= Math.min(n - 1, (g.f + 0.06) * n); k++) { const q = Math.hypot(tr.pts[k][0] - g.x, tr.pts[k][1] - g.y); if (q < dm) [m, dm] = [k, q]; } return m; };
+  const cortes = [0, ...linhas.map(perto), n];
+  const traco = cortes.slice(1).map((f, i) => Array.from({ length: Math.max(1, f - cortes[i] + 1) }, (_, k) => tr.pts[(cortes[i] + k) % n]));
+  return { conhecida: !!conhecida, voltas, melhores, teorica: melhores.reduce((a, m) => a + m.s, 0), melhor, traco };
 }

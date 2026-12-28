@@ -113,8 +113,19 @@ export async function apagarTudo() {
   await deleteDoc(doc(db, "users", uid())).catch(() => {});
 }
 
-/** Dados do utilizador fora das coleções (ex.: as pistas que importou). */
-export const lerPerfil = async () => (await getDoc(doc(db, "users", uid()))).data() || {};
+// Setores das pistas: comuns a todas as contas (só leitura). Só a conta que gere o site os escreve: ver firestore.rules.
+const GERE_SETORES = "xUsPLDRiqgfHTtC70swDw34ezOw2";
+export const gereSetores = () => auth.currentUser?.uid === GERE_SETORES;
+export const lerSetores = async (q) => { const d = await getDoc(doc(db, "setores", q)); return d.exists() ? d.data().pistas : []; };
+/** quadros: [[quadrado, pistas], ...] */
+export async function guardarSetores(quadros, progresso = () => {}) {
+  for (let i = 0; i < quadros.length; i += 200) {
+    progresso(i, quadros.length);
+    const b = writeBatch(db);
+    for (const [q, pistas] of quadros.slice(i, i + 200)) b.set(doc(db, "setores", q), { pistas });
+    await b.commit();
+  }
+}
 export async function guardarPerfil(dados) {
   await setDoc(doc(db, "users", uid()), limpar(dados), { merge: true });
 }

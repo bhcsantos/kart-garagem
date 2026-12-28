@@ -81,10 +81,12 @@ export async function emLote(ops) {
   persistir();
 }
 export async function apagarTudo() {
-  dados = {}; grande.clear(); perfil = {}; localStorage.removeItem("kg-perfil");
+  dados = {}; grande.clear();
   try { Object.keys(localStorage).filter((k) => k.startsWith("kg-tel-")).forEach((k) => localStorage.removeItem(k)); } catch {}
   persistir();
 }
-let perfil = null;
-export async function lerPerfil() { try { return (perfil ??= JSON.parse(localStorage.getItem("kg-perfil")) || {}); } catch { return (perfil = {}); } }
-export async function guardarPerfil(d) { perfil = { ...(await lerPerfil()), ...limpar(d) }; try { localStorage.setItem("kg-perfil", JSON.stringify(perfil)); } catch {} }
+let setores = new Map(); // só em memória: o modo local serve para experimentar
+export const gereSetores = () => true;
+export const lerSetores = async (q) => setores.get(q) || [];
+export async function guardarSetores(quadros) { setores = new Map(quadros); }
+export async function guardarPerfil() {}
