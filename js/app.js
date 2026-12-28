@@ -938,9 +938,15 @@ const nomeContador = (n) => (n === CONTADOR_BASE ? "Total" : n);
 const ordemContador = (a, b) => (b === CONTADOR_BASE) - (a === CONTADOR_BASE) || a.localeCompare(b);
 
 /**
+ * O contador foi posto a zero desde a leitura anterior? Sim se tem menos horas, ou se subiu menos do que o total do
+ * aparelho (dT) e o que mostra cabe nesse tempo: 0h30, reset e mais 0h45 dá 0h45, com o total a subir 0h45.
+ */
+const houveReset = (v, a, dT) => v.segundos < a.segundos || (dT - (v.segundos - a.segundos) >= 60 && v.segundos <= dT + 60);
+
+/**
  * Agrupa as leituras por momento e por dia, sempre com cada contador à parte.
  * m.vals[nome] = { segundos, metros, dS, dM, zero, igual }: dS/dM é o que andou desde a leitura anterior desse contador,
- * zero = foi posto a zero entretanto, igual = o registador foi lido mas este contador não mudou (só se gravam os que mudam).
+ * zero = foi posto a zero entretanto (ver houveReset), igual = o registador foi lido mas este contador não mudou (só se gravam os que mudam).
  */
 function leiturasPorDia(lista, nomes) {
   const momentos = new Map();
@@ -949,16 +955,19 @@ function leiturasPorDia(lista, nomes) {
     if (!momentos.has(chave)) momentos.set(chave, { em: c.em, origem: c.origem, vals: {} });
     momentos.get(chave).vals[c.nome] = { segundos: c.segundos, metros: c.metros };
   }
-  const dias = [], ant = {};
+  const dias = [], ant = {}, totalEm = {}; // totalEm[n]: total do aparelho na última leitura do contador n
   for (const m of momentos.values()) {
     const data = m.em.slice(0, 10);
     let d = dias[dias.length - 1];
     if (d?.data !== data) dias.push(d = { data, leituras: [], soma: {} });
+    // só o registador lê todos os contadores ao mesmo tempo; numa leitura manual não há total com que comparar
+    const total = m.origem === "manual" ? null : (m.vals[CONTADOR_BASE] || ant[CONTADOR_BASE])?.segundos ?? null;
     for (const n of nomes) {
-      const v = m.vals[n], a = ant[n];
+      const v = m.vals[n], a = ant[n], dT = total != null && totalEm[n] != null ? total - totalEm[n] : 0;
+      if (v || total != null) totalEm[n] = total;
       if (!v) { if (a && m.origem !== "manual") m.vals[n] = { segundos: a.segundos, metros: a.metros, igual: true }; continue; }
       if (a) {
-        v.zero = n !== CONTADOR_BASE && v.segundos < a.segundos;
+        v.zero = n !== CONTADOR_BASE && houveReset(v, a, dT);
         v.dS = v.zero ? v.segundos : v.segundos - a.segundos;
         v.dM = v.zero ? v.metros : v.metros - a.metros;
         const s = (d.soma[n] ??= { s: 0, m: 0 });
@@ -993,6 +1002,10 @@ vistas.contadores = (el) => {
     const n = d.leituras.length, s = d.soma[sel || CONTADOR_BASE] || { s: 0, m: 0 };
     return `${n} ${n === 1 ? "leitura" : "leituras"}${s.s >= 60 ? ` · +${hm(s.s)}` : ""}${s.m > 0 ? ` · +${km(s.m)} km` : ""}`;
   };
+  const resets = (d) => {
+    const quais = (sel ? [sel] : nomes).filter((n) => d.leituras.some((l) => l.vals[n]?.zero));
+    return quais.length ? `<div class="peq zero">reset${sel ? "" : `: ${quais.map((n) => esc(nomeContador(n))).join(", ")}`}</div>` : "";
+  };
   const colunas = sel ? ["Hora", "Horas", "Km", "Andou"] : ["Hora", ...nomes.map(nomeContador)];
   el.innerHTML = `
     <div class="head"><h2>Contadores</h2><span class="spacer"></span><button class="ghost" id="leituraManual">Inserir leitura manual</button></div>
@@ -1005,7 +1018,7 @@ vistas.contadores = (el) => {
     <table class="leituras ${sel ? "" : "todos"}"><thead><tr>${colunas.map((c, i) => `<th${i ? ' class="n"' : ""}>${esc(c)}</th>`).join("")}</tr></thead><tbody>
     ${dias.map((d) => {
       const aberto = d.data === diaLeituras;
-      return `<tr class="dia ${aberto ? "aberto" : ""}" data-dia="${esc(d.data)}"><td colspan="${colunas.length}"><span class="chev"></span><strong>${diaSemana(d.data)} ${dPT(d.data)}</strong><span class="muted"> · ${resumo(d)}</span></td></tr>`
+      return `<tr class="dia ${aberto ? "aberto" : ""}" data-dia="${esc(d.data)}"><td colspan="${colunas.length}"><span class="chev"></span><strong>${diaSemana(d.data)} ${dPT(d.data)}</strong><span class="muted"> · ${resumo(d)}</span>${resets(d)}</td></tr>`
         + d.leituras.map((l) => `<tr data-de="${esc(d.data)}" ${aberto ? "" : "hidden"}>${linha(l)}</tr>`).join("");
     }).join("")}
     </tbody></table>
