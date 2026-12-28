@@ -511,7 +511,6 @@ function detalhe(s, voltaSel = null) {
     </div>
     <div class="stats">
       ${estat("Melhor volta", tVolta(s.melhorMs), s.melhorVolta != null ? "volta " + s.melhorVolta : "", "best")}
-      ${s.temTelemetria && voltas.filter((v) => v.tipo === "completa").length >= 3 ? `<div id="teorica" class="contents">${estat("Volta teórica", "…")}</div>` : ""}
       ${estat("Média", tVolta(s.mediaMs), s.melhorMs && s.mediaMs ? "+" + ((s.mediaMs - s.melhorMs) / 1000).toFixed(3) : "")}
       ${estat("Voltas", s.nVoltas || 0, s.duracaoMs ? Math.round(s.duracaoMs / 60000) + " min" : "")}
       ${s.velMax ? estat("Vel. máxima", Math.round(s.velMax), "km/h") : ""}
@@ -519,6 +518,7 @@ function detalhe(s, voltaSel = null) {
           `Às ${s.meteo.hora}h: nuvens ${s.meteo.nuvens} %, vento ${s.meteo.vento} km/h, humidade ${s.meteo.hum} %, chuva nas últimas 3 h ${n1(s.meteo.chuva3h)} mm (Open-Meteo)`)
         : s.tempAparelho != null ? estat("Ar", "≈ " + Math.round(s.tempAparelho) + " °C", "aproximada", "", "Medida pelo sensor interno do registador; ao sol pode ficar acima da temperatura do ar") : ""}
     </div>
+    ${s.temTelemetria && voltas.filter((v) => v.tipo === "completa").length >= 3 ? '<div id="setores"><div class="set-cartao set-espera muted">A calcular a volta teórica…</div></div>' : ""}
     ${grafico(voltas, melhor, Math.max(300, Math.round((el.clientWidth || 600) - 40)))}
     <table class="voltas" style="margin-top:12px"><thead><tr><th>Volta</th><th class="n">Tempo</th><th class="n">Dif.</th>${comVel ? '<th class="n">Máx<span class="u">km/h</span></th><th class="n hide-m">Mín<span class="u">km/h</span></th><th class="n hide-m">Rot. máx</th>' : ""}<th></th></tr></thead><tbody>
     ${voltas.map((v) => `<tr class="${melhor && v.n === melhor.n ? "best" : ""} ${v.n === voltaSel ? "sel" : ""} ${v.tipo === "removida" ? "removida" : ""}"><td>${v.n}</td><td class="n">${tVolta(v.ms)}</td>
@@ -528,7 +528,6 @@ function detalhe(s, voltaSel = null) {
       || `<tr><td colspan="7" class="muted" style="white-space:normal">${soResumo(s) ? "Só chegou o resumo desta sessão. As voltas continuam no registador." : "Sem voltas registadas (sessão curta ou sem dados)."}</td></tr>`}
     </tbody></table>
     ${s.cortado ? '<div class="hint" style="margin-top:12px">O registador não chegou a fechar o ficheiro desta sessão: podem faltar as últimas voltas.</div>' : ""}
-    <div id="setores"></div>
     ${s.temTelemetria ? '<div id="telem" class="telem"><div class="muted">A carregar a telemetria…</div></div>'
       : soResumo(s) ? `<div class="row" style="margin-top:12px">${nativo.disponivel() ? '<button class="primary cta" id="completar">Descarregar do registador</button>' : '<span class="hint">Descarrega outra vez com a app Android, ou importa o ficheiro ' + esc(s.ficheiro || "") + ", para completar.</span>"}</div>`
       : `<div class="hint" style="margin-top:12px">Sem telemetria guardada. Volta a importar o ficheiro ${esc(s.ficheiro || "")}.xrz para a ver aqui.</div>`}`;
@@ -682,21 +681,26 @@ function obterSetores(T) {
   return setoresZona.get(q);
 }
 
-/** Volta teórica (quadro em cima) e onde a melhor volta perde tempo, setor a setor. */
+/** Volta teórica num cartão pequeno, com o mapa; ao carregar, uma janela com todos os setores (a página não se mexe). */
 async function mostrarSetores(s, T) {
-  const caixa = $("#setores"), quadro = $("#teorica");
+  const caixa = $("#setores");
   if (!caixa || caixa.dataset.feito) return;
   caixa.dataset.feito = "1";
   const pistas = T ? await obterSetores(T) : [];
   if (caixa !== $("#setores")) return; // entretanto mudou de sessão
   let R = null;
   try { R = T && calcularSetores(T, (s.voltas || []).filter((v) => v.tipo === "completa").map((v) => v.n), pistas); } catch (e) { console.error(e); }
-  if (!R) { quadro?.remove(); return; }
+  if (!R) { caixa.remove(); return; }
   const s2 = (v) => v.toFixed(2), perde = R.melhor.tempos.map((t, i) => t - R.melhores[i].s), ganho = R.melhor.s - R.teorica;
   const piores = perde.map((v, i) => [v, i + 1]).sort((a, b) => b[0] - a[0]).slice(0, 2).filter(([v]) => v >= 0.05);
-  if (quadro) quadro.innerHTML = estat("Volta teórica", tVolta(Math.round(R.teorica * 100) * 10).slice(0, -1), ganho >= 0.005 ? `−${s2(ganho)} s` : "igual à melhor", "", "A soma do melhor de cada setor desta sessão");
-  caixa.innerHTML = `<h3 style="margin-top:18px">Setores</h3>
-    <p class="set-txt">${ganho >= 0.005 ? `Com o melhor de cada setor numa só volta, farias menos <strong>${s2(ganho)} s</strong> do que na tua melhor (a ${R.melhor.n}).${piores.length ? ` Onde ela mais perde: ${piores.map(([v, n]) => `<strong>setor ${n}</strong> (${s2(v)} s)`).join(" e ")}.` : ""}` : `A tua melhor volta (a ${R.melhor.n}) já junta o melhor de todos os setores.`}</p>
+  caixa.innerHTML = `<button type="button" class="set-cartao">${mapaSetores(R, piores.map(([, n]) => n))}
+      <span class="set-res"><span class="set-rot">Volta teórica</span>
+        <span class="set-val">${tVolta(Math.round(R.teorica * 100) * 10).slice(0, -1)}${ganho >= 0.005 ? `<small>−${s2(ganho)} s</small>` : ""}</span>
+        <span class="muted">${piores.length ? `Perdes mais: ${piores.map(([v, n]) => `<b>${n}</b> <span class="mau">+${s2(v)}</span>`).join(" · ")}` : "Perto do melhor em tudo"}</span>
+        <span class="set-abrir">Ver os ${R.melhores.length} setores</span></span></button>`;
+  caixa.firstElementChild.onclick = () => {
+    const dlg = $("#dlg"), f = $("#dlgForm");
+    f.innerHTML = `<h2>Setores</h2>
     <div class="set-grid">${mapaSetores(R)}
     <table class="setores"><thead><tr><th>Setor</th><th class="n">Melhor</th><th class="n">Na volta ${R.melhor.n}</th><th class="n">Perde</th></tr></thead><tbody>
       ${R.melhores.map((m, i) => `<tr><td><b>${i + 1}</b></td><td class="n">${s2(m.s)}<small>volta ${m.n}</small></td><td class="n">${s2(R.melhor.tempos[i])}</td><td class="n ${perde[i] < 0.005 ? "rec" : piores.some(([, n]) => n === i + 1) ? "mau" : "muted"}">${perde[i] < 0.005 ? "melhor" : "+" + s2(perde[i])}</td></tr>`).join("")}
@@ -705,18 +709,25 @@ async function mostrarSetores(s, T) {
     <details class="set-todas"><summary>Todas as voltas por setor</summary><div class="tbl"><table class="setores"><thead><tr><th>Volta</th>${R.melhores.map((_, i) => `<th class="n">${i + 1}</th>`).join("")}</tr></thead><tbody>
       ${R.voltas.map((v) => `<tr class="${v === R.melhor ? "best" : ""}"><td>${v.n}</td>${v.tempos.map((t, i) => `<td class="n ${R.melhores[i].n === v.n ? "rec" : ""}">${s2(t)}</td>`).join("")}</tr>`).join("")}
     </tbody></table></div></details>
-    <div class="hint">Cada curva é um setor e cada reta entre curvas é outro${R.conhecida ? ", nos mesmos sítios em todas as sessões desta pista" : ". As curvas são encontradas pela trajetória das tuas voltas"}. O registador não grava setores: são calculados pelo GPS, com um erro de alguns centésimos em cada um.</div>`;
+    <div class="hint">Cada curva é um setor e cada reta entre curvas é outro${R.conhecida ? ", nos mesmos sítios em todas as sessões desta pista" : ". As curvas são encontradas pela trajetória das tuas voltas"}. O registador não grava setores: são calculados pelo GPS, com um erro de alguns centésimos em cada um.</div>
+    <div class="actions"><button value="cancel" class="primary">Fechar</button></div>`;
+    f.onsubmit = null;
+    dlg.showModal();
+    dlg.scrollTop = 0;
+  };
 }
 
-/** Traçado com os setores em duas cores alternadas e numerados. */
-function mapaSetores(R) {
+/** Traçado com os setores numerados, em duas cores alternadas. Com [realce], o mapa pequeno: só esses setores a cor. */
+function mapaSetores(R, realce = null) {
   const pts = R.traco.flat(), xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
-  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), M = 22, k = 256 / Math.max(x1 - x0, y1 - y0, 1);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), M = realce ? 10 : 22, k = (realce ? 96 : 256) / Math.max(x1 - x0, y1 - y0, 1);
   const W = (x1 - x0) * k + 2 * M, H = (y1 - y0) * k + 2 * M, X = (p) => (M + (p[0] - x0) * k).toFixed(1), Y = (p) => (H - M - (p[1] - y0) * k).toFixed(1);
-  return `<svg class="set-mapa" viewBox="0 0 ${W.toFixed(0)} ${H.toFixed(0)}" role="img" aria-label="Setores da pista">
-    ${R.traco.map((t, i) => `<path d="${t.map((p, j) => `${j ? "L" : "M"}${X(p)},${Y(p)}`).join("")}" class="${i % 2 ? "par" : "impar"}"/>`).join("")}
-    <circle cx="${X(R.traco[0][0])}" cy="${Y(R.traco[0][0])}" r="5" class="meta"><title>Linha de meta</title></circle>
-    ${R.traco.map((t, i) => { const p = t[t.length >> 1]; return `<g transform="translate(${X(p)},${Y(p)})"><circle r="9"/><text y="4" text-anchor="middle">${i + 1}</text></g>`; }).join("")}
+  const cor = (i) => (realce ? (realce.includes(i + 1) ? "pior" : "base") : i % 2 ? "par" : "impar");
+  const ordem = R.traco.map((_, i) => i).sort((a, b) => (cor(a) === "pior") - (cor(b) === "pior")); // os realçados por cima
+  return `<svg class="${realce ? "set-mini" : "set-mapa"}" viewBox="0 0 ${W.toFixed(0)} ${H.toFixed(0)}" role="img" aria-label="${realce ? "Onde a melhor volta perde mais tempo" : "Setores da pista"}">
+    ${ordem.map((i) => `<path d="${R.traco[i].map((p, j) => `${j ? "L" : "M"}${X(p)},${Y(p)}`).join("")}" class="${cor(i)}"/>`).join("")}
+    <circle cx="${X(R.traco[0][0])}" cy="${Y(R.traco[0][0])}" r="${realce ? 2.5 : 5}" class="meta"><title>Linha de meta</title></circle>
+    ${R.traco.map((t, i) => { if (realce && !realce.includes(i + 1)) return ""; const p = t[t.length >> 1]; return `<g transform="translate(${X(p)},${Y(p)})"><circle r="${realce ? 8 : 9}"/><text y="4" text-anchor="middle">${i + 1}</text></g>`; }).join("")}
   </svg>`;
 }
 
