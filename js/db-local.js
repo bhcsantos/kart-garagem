@@ -81,8 +81,10 @@ export async function emLote(ops) {
   persistir();
 }
 export async function apagarTudo() {
-  dados = {}; grande.clear();
+  dados = {}; grande.clear(); perfil = {}; localStorage.removeItem("kg-perfil");
   try { Object.keys(localStorage).filter((k) => k.startsWith("kg-tel-")).forEach((k) => localStorage.removeItem(k)); } catch {}
   persistir();
 }
-export async function guardarPerfil() {}
+let perfil = null;
+export async function lerPerfil() { try { return (perfil ??= JSON.parse(localStorage.getItem("kg-perfil")) || {}); } catch { return (perfil = {}); } }
+export async function guardarPerfil(d) { perfil = { ...(await lerPerfil()), ...limpar(d) }; try { localStorage.setItem("kg-perfil", JSON.stringify(perfil)); } catch {} }

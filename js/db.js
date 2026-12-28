@@ -113,6 +113,8 @@ export async function apagarTudo() {
   await deleteDoc(doc(db, "users", uid())).catch(() => {});
 }
 
+/** Dados do utilizador fora das coleções (ex.: as pistas que importou). */
+export const lerPerfil = async () => (await getDoc(doc(db, "users", uid()))).data() || {};
 export async function guardarPerfil(dados) {
   await setDoc(doc(db, "users", uid()), limpar(dados), { merge: true });
 }

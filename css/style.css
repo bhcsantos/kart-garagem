@@ -359,3 +359,29 @@ tr.dia .zero { margin: 2px 0 0 13px; }
   .leituras.todos th:first-child { width: 13%; } .leituras.todos th:nth-child(2) { width: 19%; }
   .leituras.todos .peq { font-size: 11px; }
 }
+
+/* ---------- setores ---------- */
+.contents { display: contents; }
+.set-txt { margin: 4px 0 10px; }
+.set-grid { display: grid; grid-template-columns: minmax(180px, 250px) 1fr; gap: 16px; align-items: start; }
+.set-mapa { display: block; width: 100%; max-height: 260px; }
+.set-mapa path { fill: none; stroke-width: 5; stroke-linejoin: round; }
+.set-mapa .impar { stroke: var(--accent); } .set-mapa .par { stroke: #f0a818; }
+.set-mapa .meta { fill: none; stroke: var(--ink); stroke-width: 2; }
+.set-mapa g circle { fill: var(--panel); stroke: var(--ink); stroke-width: 1.5; }
+.set-mapa g text { fill: var(--ink); font-size: 13px; font-weight: 700; }
+table.setores td, table.setores th { padding: 7px 6px; white-space: nowrap; }
+table.setores .teo td { font-weight: 700; border-top: 2px solid var(--line); }
+table.setores .best td { background: var(--accent-soft); }
+table.setores small { color: var(--muted); font-size: 11px; font-weight: 400; margin-left: 6px; }
+table.setores .mau { color: var(--warn); font-weight: 700; }
+.set-todas { margin-top: 10px; } .set-todas summary { cursor: pointer; color: var(--accent); padding: 8px 0; }
+.set-todas th:first-child, .set-todas td:first-child { position: sticky; left: 0; background: var(--panel); }
+table.setores .rec { color: var(--ok); font-weight: 700; }
+@media (max-width: 1100px) {
+  .set-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .set-mapa { max-height: 220px; }
+}
+@media (max-width: 700px) {
+  table.setores td, table.setores th { padding: 7px 5px; }
+}
