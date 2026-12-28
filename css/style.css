@@ -386,7 +386,7 @@ button.set-cartao { display: flex; align-items: center; gap: 14px; width: 100%; 
 table.setores td, table.setores th { padding: 7px 6px; white-space: nowrap; }
 table.setores .teo td { font-weight: 700; border-top: 2px solid var(--line); }
 table.setores .best td { background: var(--accent-soft); }
-table.setores small { color: var(--muted); font-size: 11px; font-weight: 400; margin-left: 6px; }
+table.setores small { color: var(--muted); font-size: 11px; font-weight: 400; margin-left: 6px; display: inline-block; width: 44px; text-align: left; }
 table.setores .mau { color: var(--warn); font-weight: 700; }
 .set-todas { margin-top: 10px; } .set-todas summary { cursor: pointer; color: var(--accent); padding: 8px 0; }
 .set-todas th:first-child, .set-todas td:first-child { position: sticky; left: 0; background: var(--panel); }

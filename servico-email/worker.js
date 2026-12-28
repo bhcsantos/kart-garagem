@@ -16,7 +16,7 @@ const TIPOS = {
     assunto: "Confirma o teu email no Kart EncheMais",
     titulo: "Confirma o teu email",
     texto: ["Falta só confirmares que o email ", " é teu para a conta no Kart EncheMais ficar completa."],
-    botao: "Confirmar o email",
+    botao: "Confirmar o email", imagem: "email-botao-confirmar.png", largura: 197,
     fim: "Se não foste tu a criar a conta, ignora este email.",
   },
   "palavra-passe": {
@@ -24,7 +24,7 @@ const TIPOS = {
     assunto: "Muda a tua palavra-passe do Kart EncheMais",
     titulo: "Muda a tua palavra-passe",
     texto: ["Recebemos um pedido para mudar a palavra-passe da conta ", " no Kart EncheMais."],
-    botao: "Mudar a palavra-passe",
+    botao: "Mudar a palavra-passe", imagem: "email-botao-palavra-passe.png", largura: 234,
     fim: "Se não foste tu a pedir, ignora este email. A tua palavra-passe continua igual.",
   },
 };
@@ -178,6 +178,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
 function html(t, email, link) {
   const l = esc(link);
+  // O botão é uma imagem: no modo escuro, o Gmail clareia o texto escuro e ele perde-se no amarelo. Sem imagens, fica o texto.
   return `<!doctype html><html lang="pt-PT"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${t.assunto}</title></head><body style="margin:0;padding:0;background-color:#f3f5f8;">
 <div style="padding:24px 12px;background-color:#f3f5f8;font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" align="center" style="max-width:520px;margin:0 auto;background-color:#ffffff;border:1px solid #d9dfe7;border-radius:12px;overflow:hidden;">
@@ -186,7 +187,7 @@ function html(t, email, link) {
 <tr><td style="padding:18px 28px 8px;color:#14202e;font-size:16px;line-height:24px;">
 <h1 style="margin:0 0 14px;font-size:24px;line-height:30px;color:#17398a;">${t.titulo}</h1>
 <p style="margin:0 0 22px;">${t.texto[0]}<strong>${esc(email)}</strong>${t.texto[1]}</p>
-<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background-color:#f7b92c;border-radius:10px;"><a href="${l}" style="display:inline-block;padding:13px 26px;color:#17398a;font-size:16px;font-weight:bold;text-decoration:none;">${t.botao}</a></td></tr></table>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background-color:#f7b92c;border-radius:10px;"><a href="${l}" style="display:block;color:#0b1733;text-decoration:none;"><img src="https://kart.enchemais.pt/${t.imagem}" width="${t.largura}" height="48" alt="${t.botao}" style="display:block;border:0;border-radius:10px;color:#0b1733;font-size:16px;line-height:48px;font-weight:bold;text-align:center;"></a></td></tr></table>
 <p style="margin:22px 0 0;">${t.fim}</p>
 <p style="margin:18px 0 20px;color:#5b6878;font-size:13px;line-height:19px;">O botão não funciona? Copia este link para o browser:<br><a href="${l}" style="color:#1f4fa8;word-break:break-all;">${l}</a></p>
 </td></tr>
