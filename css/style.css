@@ -340,3 +340,21 @@ a.btn.ghost { color: inherit; }
 .pt-ver img { max-width: 100%; max-height: 52vh; border-radius: 12px; border: 1px solid var(--line); }
 #ptTipo { margin-right: 6px; }
 #ptFormato { margin-top: 8px; }
+
+/* ---------- contadores ---------- */
+.contador { cursor: pointer; }
+.contador.total { grid-column: 1 / -1; }
+.contador.total .v { font-size: 42px; }
+.contador.on { border-color: var(--accent); background: var(--accent-soft); }
+.seg.contadores { margin: 4px 0 8px; max-width: 100%; }
+.leituras .igual strong { font-weight: 400; color: var(--muted); }
+.zero { color: var(--warn); }
+.leituras.todos { table-layout: fixed; }
+@media (max-width: 700px) {
+  .seg.contadores { display: flex; }
+  .seg.contadores button { flex: 1; padding: 9px 2px; font-size: 13px; white-space: nowrap; }
+  .leituras.todos th, .leituras.todos td:not([colspan]) { padding-left: 2px; padding-right: 2px; font-size: 13px; }
+  .leituras.todos th { font-size: 11px; letter-spacing: 0; }
+  .leituras.todos th:first-child { width: 13%; } .leituras.todos th:nth-child(2) { width: 19%; }
+  .leituras.todos .peq { font-size: 11px; }
+}
