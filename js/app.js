@@ -701,17 +701,19 @@ async function mostrarSetores(s, T) {
   caixa.firstElementChild.onclick = () => {
     const dlg = $("#dlg"), f = $("#dlgForm");
     f.innerHTML = `<h2>Setores</h2>
-    <div class="set-grid">${mapaSetores(R)}
+    <div class="set-tudo"><div class="set-grid">${mapaSetores(R)}
     <table class="setores"><thead><tr><th>Setor</th><th class="n">Melhor</th><th class="n">Na volta ${R.melhor.n}</th><th class="n">Perde</th></tr></thead><tbody>
       ${R.melhores.map((m, i) => `<tr><td><b>${i + 1}</b></td><td class="n">${s2(m.s)}<small>volta ${m.n}</small></td><td class="n">${s2(R.melhor.tempos[i])}</td><td class="n ${perde[i] < 0.005 ? "rec" : piores.some(([, n]) => n === i + 1) ? "mau" : "muted"}">${perde[i] < 0.005 ? "melhor" : "+" + s2(perde[i])}</td></tr>`).join("")}
       <tr class="teo"><td>Volta</td><td class="n">${s2(R.teorica)}<small>teórica</small></td><td class="n">${s2(R.melhor.s)}</td><td class="n">${ganho >= 0.005 ? "+" + s2(ganho) : "—"}</td></tr>
     </tbody></table></div>
-    <details class="set-todas"><summary>Todas as voltas por setor</summary><div class="tbl"><table class="setores"><thead><tr><th>Volta</th>${R.melhores.map((_, i) => `<th class="n">${i + 1}</th>`).join("")}</tr></thead><tbody>
+    <details class="set-todas"${innerWidth >= 1200 ? " open" : ""}><summary>Todas as voltas por setor</summary><div class="tbl"><table class="setores"><thead><tr><th>Volta</th>${R.melhores.map((_, i) => `<th class="n">${i + 1}</th>`).join("")}</tr></thead><tbody>
       ${R.voltas.map((v) => `<tr class="${v === R.melhor ? "best" : ""}"><td>${v.n}</td>${v.tempos.map((t, i) => `<td class="n ${R.melhores[i].n === v.n ? "rec" : ""}">${s2(t)}</td>`).join("")}</tr>`).join("")}
-    </tbody></table></div></details>
+    </tbody></table></div></details></div>
     <div class="hint">Cada curva é um setor e cada reta entre curvas é outro${R.conhecida ? ", nos mesmos sítios em todas as sessões desta pista" : ". As curvas são encontradas pela trajetória das tuas voltas"}. O registador não grava setores: são calculados pelo GPS, com um erro de alguns centésimos em cada um.</div>
     <div class="actions"><button value="cancel" class="primary">Fechar</button></div>`;
     f.onsubmit = null;
+    dlg.classList.add("larga");
+    dlg.addEventListener("close", () => dlg.classList.remove("larga"), { once: true });
     dlg.showModal();
     dlg.scrollTop = 0;
   };

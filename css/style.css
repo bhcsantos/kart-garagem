@@ -1,4 +1,5 @@
 :root {
+  color-scheme: light dark; /* barras e campos do browser seguem o tema */
   /* mesmas cores e letra do EncheMais */
   --display: "Barlow Condensed", "Arial Narrow", system-ui, sans-serif;
   --body: "Barlow", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
@@ -389,7 +390,17 @@ table.setores small { color: var(--muted); font-size: 11px; font-weight: 400; ma
 table.setores .mau { color: var(--warn); font-weight: 700; }
 .set-todas { margin-top: 10px; } .set-todas summary { cursor: pointer; color: var(--accent); padding: 8px 0; }
 .set-todas th:first-child, .set-todas td:first-child { position: sticky; left: 0; background: var(--panel); }
+table.setores .best td:not(.rec) { color: var(--ink); }
 table.setores .rec { color: var(--ok); font-weight: 700; }
+/* No PC a janela usa o ecrã: mapa e setores à esquerda, todas as voltas à direita. */
+@media (min-width: 760px) { dialog.larga { width: min(1320px, 95vw); max-height: 94vh; } }
+@media (min-width: 1200px) {
+  .set-tudo { display: grid; grid-template-columns: 370px minmax(0, 1fr); gap: 32px; align-items: start; }
+  .set-tudo .set-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .set-tudo .set-mapa { max-height: 195px; }
+  .set-tudo .set-todas { margin-top: 0; }
+  .set-tudo table.setores td, .set-tudo table.setores th { padding: 3.5px 6px; }
+}
 @media (max-width: 1100px) {
   .set-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .set-mapa { max-height: 220px; }
