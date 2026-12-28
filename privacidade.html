@@ -25,7 +25,7 @@
 <p>Para mostrar o tempo que fazia na pista, a app envia ao <a href="https://open-meteo.com/">Open-Meteo</a> só a localização da pista (arredondada) e a data da sessão, uma vez por dia de treino. Não envia nada que te identifique.</p>
 <p>A letra do site vem do Google Fonts: ao abrir as páginas, o teu browser pede-a aos servidores da Google.</p>
 
-<p>Os emails da conta (confirmar o email, mudar a palavra-passe) são enviados pelo Firebase e podem passar pela Brevo, um serviço de envio de emails, que recebe só o teu endereço e a mensagem.</p>
+<p>Os emails da conta (confirmar o email, mudar a palavra-passe) são preparados por um serviço nosso na Cloudflare e enviados pela Brevo, um serviço de envio de emails. Recebem só o teu endereço e a mensagem. Para evitar abusos, a Cloudflare guarda até um dia uma contagem dos pedidos, com o email e o endereço de rede codificados. Se o serviço falhar, o email é enviado pelo Firebase.</p>
 
 <h2>Partilha</h2>
 <p>Não vendemos os teus dados nem os partilhamos com terceiros, além dos serviços acima, necessários para a app funcionar. Não há publicidade nem estatísticas de utilização.</p>

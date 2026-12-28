@@ -40,7 +40,22 @@ export const criarConta = async (e, p) => {
   await confirmarEmail().catch((x) => console.warn("Email de confirmação:", x.code));
   return r;
 };
-export const confirmarEmail = () => sendEmailVerification(auth.currentUser);
+/** Pede o email ao nosso serviço (servico-email/worker.js). Devolve false se ele falhar, para se usar o email simples do Firebase. */
+async function pedirEmail(dados) {
+  let r;
+  try {
+    r = await fetch("https://kart-email.bhcsantos.workers.dev/", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(dados), signal: AbortSignal.timeout(12000),
+    });
+  } catch { return false; }
+  if (r.status === 429) throw Object.assign(new Error("Demasiados pedidos"), { code: "auth/too-many-requests" });
+  if (r.status === 400) throw Object.assign(new Error("Email inválido"), { code: "auth/invalid-email" });
+  return r.ok;
+}
+export const confirmarEmail = async () => {
+  const u = auth.currentUser;
+  if (!await pedirEmail({ tipo: "confirmar", idToken: await u.getIdToken() })) await sendEmailVerification(u);
+};
 /** Contas com palavra-passe ainda por confirmar. Pergunta ao servidor, porque a confirmação faz-se noutra página. */
 export const faltaConfirmar = async () => {
   const u = auth.currentUser;
@@ -48,7 +63,9 @@ export const faltaConfirmar = async () => {
   await u.reload().catch(() => {});
   return !auth.currentUser?.emailVerified;
 };
-export const recuperar = (e) => sendPasswordResetEmail(auth, e);
+export const recuperar = async (e) => {
+  if (!await pedirEmail({ tipo: "palavra-passe", email: e })) await sendPasswordResetEmail(auth, e);
+};
 export const sair = () => signOut(auth);
 export const aoMudarUtilizador = (cb) => onAuthStateChanged(auth, cb);
 
