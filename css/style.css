@@ -408,3 +408,9 @@ table.setores .rec { color: var(--ok); font-weight: 700; }
 @media (max-width: 700px) {
   table.setores td, table.setores th { padding: 7px 5px; }
 }
+
+/* Ecrã de abertura, até haver sessão e dados */
+.a-carregar { position: fixed; inset: 0; z-index: -1; display: grid; place-content: center; justify-items: center; gap: 14px; color: var(--muted); }
+.a-carregar img { border-radius: 19px; animation: a-carregar 1.4s ease-in-out infinite alternate; }
+@keyframes a-carregar { to { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { .a-carregar img { animation: none; } }

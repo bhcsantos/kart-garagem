@@ -60,6 +60,7 @@ db.aoMudarUtilizador(async (u) => {
   E = null; setoresZona.clear();
   $("#login").hidden = !!u;
   $("#app").hidden = !u;
+  $("#aCarregar").hidden = !u; // com conta, fica até chegarem os dados
   if (!u) {
     if (db === local && configurado()) location.reload(); // saiu do modo local: volta ao Firebase
     return;
@@ -179,6 +180,7 @@ const vistas = {};
 let ultimoSeparador = null;
 function desenhar() {
   if (!E) return;
+  $("#aCarregar").hidden = true;
   if (!E.karts.find((k) => k.id === kartId)) kartId = E.karts[0]?.id || "";
   guardar("kart", kartId);
   arrancarTarefas();

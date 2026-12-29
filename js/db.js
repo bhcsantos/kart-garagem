@@ -2,7 +2,8 @@
 // users/{uid}/... e funcionam offline (sobem quando houver rede).
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
-  getAuth, onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signInWithRedirect, signInWithCredential, getRedirectResult,
+  getAuth, initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence, browserPopupRedirectResolver,
+  onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signInWithRedirect, signInWithCredential, getRedirectResult,
   signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, sendEmailVerification, signOut,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
@@ -13,7 +14,11 @@ import { firebaseConfig, clienteGoogle } from "./config.js";
 import * as nativo from "./nativo.js";
 
 const app = initializeApp(firebaseConfig);
-export const auth = getAuth(app);
+// Nos telemóveis, getAuth carrega a janela de entrada da Google antes de dizer quem está ligado, o que atrasa a abertura.
+// Na app Android (que nem a usa) e a quem já tem a sessão iniciada, a janela só se carrega ao tocar em "Entrar com Google".
+const ENTROU = "kg-entrou";
+const entradaLeve = nativo.disponivel() || localStorage.getItem(ENTROU) === "1";
+export const auth = entradaLeve ? initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence] }) : getAuth(app);
 auth.languageCode = "pt-PT"; // idioma dos emails do Firebase
 const db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
 
@@ -21,15 +26,15 @@ export const COLECOES = ["karts", "sessoes", "contadores", "tarefas", "manutenco
 
 // Entra-se por uma janela (popup). Ir à página da Google e voltar só serve de recurso onde não há janelas: os browsers
 // atuais separam o armazenamento entre sites e, no regresso, o login perde-se sem erro. Janela bloqueada: avisa-se.
-getRedirectResult(auth).catch((e) => console.warn("Entrada por redireção:", e.code));
+if (!entradaLeve) getRedirectResult(auth).catch((e) => console.warn("Entrada por redireção:", e.code));
 // Na app Android a conta escolhe-se no ecrã do Android; é o mesmo utilizador (e os mesmos dados) do site.
 const entrarNativo = async () => {
   const { token } = await nativo.pedir("entrar", { cliente: clienteGoogle }, "token");
   return signInWithCredential(auth, GoogleAuthProvider.credential(token));
 };
-export const entrarGoogle = () => nativo.disponivel() ? entrarNativo() : signInWithPopup(auth, new GoogleAuthProvider()).catch((e) => {
+export const entrarGoogle = () => nativo.disponivel() ? entrarNativo() : signInWithPopup(auth, new GoogleAuthProvider(), browserPopupRedirectResolver).catch((e) => {
   if (e.code === "auth/operation-not-supported-in-this-environment") {
-    return signInWithRedirect(auth, new GoogleAuthProvider());
+    return signInWithRedirect(auth, new GoogleAuthProvider(), browserPopupRedirectResolver);
   }
   throw e;
 });
@@ -67,7 +72,10 @@ export const recuperar = async (e) => {
   if (!await pedirEmail({ tipo: "palavra-passe", email: e })) await sendPasswordResetEmail(auth, e);
 };
 export const sair = () => signOut(auth);
-export const aoMudarUtilizador = (cb) => onAuthStateChanged(auth, cb);
+export const aoMudarUtilizador = (cb) => onAuthStateChanged(auth, (u) => {
+  if (u) localStorage.setItem(ENTROU, "1"); else localStorage.removeItem(ENTROU);
+  return cb(u);
+});
 
 const uid = () => auth.currentUser.uid;
 const col = (nome) => collection(db, "users", uid(), nome);
